@@ -1,5 +1,6 @@
 use sqlx::postgres::PgPoolOptions;
-use tower_http::cors::CorsLayer;
+use axum::http::{HeaderValue, Method};
+use tower_http::cors::{AllowHeaders, CorsLayer};
 use cache::RedisCache;
 
 #[tokio::main]
@@ -55,8 +56,13 @@ async fn main() {
         api::DEV_JWT_SECRET.to_string()
     });
 
-    let app = api::build_app(pool, redis_cache, prometheus_handle, &jwt_secret)
-        .layer(CorsLayer::permissive());
+    let secure_cookies = std::env::var("COOKIE_SECURE").map_or(true, |v| v != "false");
+
+    let auth_config = api::AuthConfig {
+        jwt_secret,
+        secure_cookies,
+    };
+    let app = api::build_app(pool, redis_cache, prometheus_handle, auth_config).layer(cors_layer());
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
     let addr = format!("0.0.0.0:{port}");
@@ -66,4 +72,28 @@ async fn main() {
 
     tracing::info!("Server running on http://{addr}");
     axum::serve(listener, app).await.unwrap();
+}
+
+/// Frontend origins allowed to call the API with credentials (the refresh
+/// cookie). Credentialed CORS can't use a wildcard, so origins are listed
+/// explicitly in `CORS_ALLOWED_ORIGINS` (comma-separated).
+fn cors_layer() -> CorsLayer {
+    let origins = std::env::var("CORS_ALLOWED_ORIGINS")
+        .unwrap_or_else(|_| "http://localhost:3000,http://localhost:5173".to_string());
+    let origins: Vec<HeaderValue> = origins
+        .split(',')
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+        .map(|o| {
+            o.parse()
+                .unwrap_or_else(|e| panic!("Invalid origin {o:?} in CORS_ALLOWED_ORIGINS: {e}"))
+        })
+        .collect();
+    tracing::info!("CORS allowed origins: {origins:?}");
+
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_credentials(true)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_headers(AllowHeaders::mirror_request())
 }

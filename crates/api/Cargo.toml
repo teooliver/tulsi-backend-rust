@@ -11,6 +11,9 @@ observability = { path = "../observability" }
 repositories = { path = "../repositories" }
 
 axum = { workspace = true }
+axum-extra = { workspace = true }
+cookie = { workspace = true }
+chrono = { workspace = true }
 tokio = { workspace = true }
 sqlx = { workspace = true }
 uuid = { workspace = true }
@@ -24,7 +27,6 @@ metrics-exporter-prometheus = { workspace = true }
 
 [dev-dependencies]
 axum-test = { workspace = true }
-chrono = { workspace = true }
 
 [lints]
 workspace = true

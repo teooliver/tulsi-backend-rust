@@ -1,4 +1,5 @@
 pub mod handlers;
+pub mod refresh_cookie;
 pub mod routes;
 
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use repositories::column_repository::ColumnRepository;
 use repositories::label_repository::LabelRepository;
 use repositories::saved_view_repository::SavedViewRepository;
 use repositories::project_repository::ProjectRepository;
+use repositories::refresh_token_repository::RefreshTokenRepository;
 use repositories::task_history_repository::TaskHistoryRepository;
 use repositories::task_repository::TaskRepository;
 use repositories::user_repository::UserRepository;
@@ -53,6 +55,9 @@ impl utoipa::Modify for SecurityAddon {
     paths(
         handlers::auth_handler::register,
         handlers::auth_handler::login,
+        handlers::auth_handler::refresh,
+        handlers::auth_handler::logout,
+        handlers::auth_handler::logout_all,
         handlers::auth_handler::me,
         handlers::user_handler::list_users,
         handlers::user_handler::get_user,
@@ -151,13 +156,26 @@ struct ApiDoc;
 /// Anyone can forge tokens with it, so production must set `JWT_SECRET`.
 pub const DEV_JWT_SECRET: &str = "dev-secret-change-me";
 
+/// Auth settings the server binary reads from the environment.
+#[derive(Clone, Debug)]
+pub struct AuthConfig {
+    /// Signs and verifies access tokens (`JWT_SECRET`).
+    pub jwt_secret: String,
+    /// Whether the `refresh_token` cookie gets the `Secure` attribute (`COOKIE_SECURE`).
+    pub secure_cookies: bool,
+}
+
 pub fn build_app(
     pool: PgPool,
     cache: Option<RedisCache>,
     prometheus_handle: PrometheusHandle,
-    jwt_secret: &str,
+    auth_config: AuthConfig,
 ) -> Router {
-    let jwt_secret = JwtSecret(jwt_secret.into());
+    let jwt_secret = JwtSecret(auth_config.jwt_secret.into());
+    let cookie_settings = refresh_cookie::CookieSettings {
+        secure: auth_config.secure_cookies,
+    };
+    let refresh_token_repo = Arc::new(RefreshTokenRepository::new(pool.clone()));
 
     let task_repo = Arc::new(TaskRepository::new(pool.clone(), cache.clone()));
     let task_history_repo = Arc::new(TaskHistoryRepository::new(pool.clone()));
@@ -190,6 +208,8 @@ pub fn build_app(
         .merge(public_routes)
         .merge(protected_routes)
         .layer(Extension(jwt_secret))
+        .layer(Extension(refresh_token_repo))
+        .layer(Extension(cookie_settings))
         .layer(TraceLayer::new_for_http());
 
     all_routes

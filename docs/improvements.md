@@ -21,3 +21,21 @@ Known weaknesses we've chosen not to fix yet. Each entry says what's wrong, why 
 **Fix:** Refuse to start in release builds (`#[cfg(not(debug_assertions))]`, or an explicit `APP_ENV=production`) when `JWT_SECRET` is missing, and keep the warning plus fallback for `cargo run`. It's also worth rejecting secrets that are too short.
 
 **Context:** For now we chose to warn only, so local setup stays unchanged.
+
+## Refresh cookie relies on SameSite for CSRF protection
+
+**Problem:** `/auth/refresh` and `/auth/logout` are authenticated only by the `refresh_token` cookie. Cross-site request forgery is blocked solely by `SameSite=Strict`.
+
+**Why it matters:** That works while the frontend and API share a site (`app.example.com` and `api.example.com`, or localhost ports). Hosting them on unrelated domains would need `SameSite=None`, and the endpoints would then be open to CSRF.
+
+**Fix:** If a cross-site deployment is ever needed, add a CSRF token (for example a double-submit cookie checked against an `X-CSRF-Token` header) to the cookie-authenticated endpoints, or check the `Origin` header against `CORS_ALLOWED_ORIGINS`.
+
+**Context:** Chosen with the httpOnly refresh cookie design.
+
+## Used and expired refresh tokens are never deleted
+
+**Problem:** Every refresh creates a row in `refresh_tokens`. Used, revoked and expired rows stay until their user is deleted.
+
+**Why it matters:** The table grows by one row per refresh per session, which is roughly one every 15 minutes while a user is active. Lookups stay fast (`token_hash` is unique and indexed), but the table keeps growing.
+
+**Fix:** Periodically run `DELETE FROM refresh_tokens WHERE expires_at < NOW() - INTERVAL '1 day'` from a background task or a cron job. Keep used rows until they expire, because reuse detection needs them.

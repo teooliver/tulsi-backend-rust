@@ -10,6 +10,8 @@ pub fn auth_routes(repo: Arc<UserRepository>) -> Router {
     Router::new()
         .route("/auth/register", post(auth_handler::register))
         .route("/auth/login", post(auth_handler::login))
+        .route("/auth/refresh", post(auth_handler::refresh))
+        .route("/auth/logout", post(auth_handler::logout))
         .with_state(repo)
 }
 
@@ -18,5 +20,6 @@ pub fn auth_routes(repo: Arc<UserRepository>) -> Router {
 pub fn auth_protected_routes(repo: Arc<UserRepository>) -> Router {
     Router::new()
         .route("/auth/me", get(auth_handler::me))
+        .route("/auth/logout-all", post(auth_handler::logout_all))
         .with_state(repo)
 }

@@ -49,6 +49,8 @@ Default environment (overridable):
 - `DATABASE_URL` — `postgres://db_user_test:12345@localhost:5432/tulsi_test_db`
 - `REDIS_URL` — `redis://localhost:6379` (optional; app runs without it)
 - `JWT_SECRET` — `dev-secret-change-me`, with a startup warning (set this in production)
+- `COOKIE_SECURE` — `true` (the `refresh_token` cookie is `Secure`)
+- `CORS_ALLOWED_ORIGINS` — `http://localhost:3000,http://localhost:5173`
 - `PORT` — `8080`
 
 The server listens on `http://localhost:8080`.
@@ -83,13 +85,24 @@ curl -X POST http://localhost:8080/auth/register \
   -d '{"name":"Teo","email":"teo@example.com","password":"hunter2hunter2"}'
 ```
 
-The response contains a `token`. Export it for the next calls:
+The response contains a `token` (an access token, valid for 15 minutes) and sets an httpOnly `refresh_token` cookie. Export the token for the next calls:
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:8080/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"teo@example.com","password":"hunter2hunter2"}' \
   | jq -r .token)
+```
+
+### Refresh the access token
+
+Save the cookie at login with `-c`, then exchange it with `-b`. (curl may not send `Secure` cookies over plain http; run the server with `COOKIE_SECURE=false` for this.)
+
+```bash
+curl -s -c cookies.txt -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"teo@example.com","password":"hunter2hunter2"}' > /dev/null
+TOKEN=$(curl -s -b cookies.txt -c cookies.txt -X POST http://localhost:8080/auth/refresh | jq -r .token)
 ```
 
 ### Current user

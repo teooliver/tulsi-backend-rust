@@ -8,6 +8,7 @@ models = { path = "../models" }
 cache = { path = "../cache" }
 sqlx = { workspace = true }
 uuid = { workspace = true }
+chrono = { workspace = true }
 
 [lints]
 workspace = true

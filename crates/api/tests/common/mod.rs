@@ -16,7 +16,11 @@ pub async fn setup_test_app() -> Router {
     let prometheus_handle = PrometheusBuilder::new()
         .install_recorder()
         .unwrap_or_else(|_| PrometheusBuilder::new().build_recorder().handle());
-    api::build_app(pool, None, prometheus_handle, &test_jwt_secret())
+    let auth_config = api::AuthConfig {
+        jwt_secret: test_jwt_secret(),
+        secure_cookies: true,
+    };
+    api::build_app(pool, None, prometheus_handle, auth_config)
 }
 
 /// The secret `setup_test_app()` signs with; `mint_token()` must use the same one.
@@ -51,7 +55,7 @@ pub async fn setup_test_db() -> PgPool {
 
     // Clean data before each test (CASCADE handles dependent tables like saved_views, task_history, task_labels)
     sqlx::raw_sql(
-        "TRUNCATE tasks, columns, projects, boards, users, saved_views, labels RESTART IDENTITY CASCADE",
+        "TRUNCATE tasks, columns, projects, boards, users, saved_views, labels, refresh_tokens RESTART IDENTITY CASCADE",
     )
     .execute(&pool)
     .await
