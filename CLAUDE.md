@@ -12,7 +12,7 @@ The canonical project conventions (architecture, entities, endpoints, layer rule
 docker compose up -d db db-test redis      # deps only (dev DB 5432, test DB 5433, Redis 6379)
 cargo run -p server                        # API on :8080, migrations run on startup
 PORT=9090 cargo run -p server              # alternate port
-cargo run -p seed                          # populate dev DB with fake data
+cargo run -p seed                          # populate dev DB with fake data; log in as seed@example.com / password123
 
 cargo build --workspace
 cargo clippy --workspace --all-targets     # lints configured in [workspace.lints]
