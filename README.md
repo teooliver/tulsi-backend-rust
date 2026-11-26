@@ -50,7 +50,7 @@ Default environment (overridable):
 - `REDIS_URL` — `redis://localhost:6379` (optional; app runs without it)
 - `JWT_SECRET` — `dev-secret-change-me`, with a startup warning (set this in production)
 - `COOKIE_SECURE` — `true` (the `refresh_token` cookie is `Secure`)
-- `CORS_ALLOWED_ORIGINS` — `http://localhost:3000,http://localhost:5173`
+- `CORS_ALLOWED_ORIGINS` — `http://localhost:5173` (where `tulsi-web` always runs in dev)
 - `PORT` — `8080`
 
 The server listens on `http://localhost:8080`.

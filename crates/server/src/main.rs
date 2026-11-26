@@ -74,12 +74,16 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
+/// Where the web client (`clients/tulsi-web`) runs in development. Its Vite
+/// config pins this origin with `strictPort`.
+const DEV_FRONTEND_ORIGIN: &str = "http://localhost:5173";
+
 /// Frontend origins allowed to call the API with credentials (the refresh
 /// cookie). Credentialed CORS can't use a wildcard, so origins are listed
 /// explicitly in `CORS_ALLOWED_ORIGINS` (comma-separated).
 fn cors_layer() -> CorsLayer {
     let origins = std::env::var("CORS_ALLOWED_ORIGINS")
-        .unwrap_or_else(|_| "http://localhost:3000,http://localhost:5173".to_string());
+        .unwrap_or_else(|_| DEV_FRONTEND_ORIGIN.to_string());
     let origins: Vec<HeaderValue> = origins
         .split(',')
         .map(str::trim)

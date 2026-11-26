@@ -164,7 +164,7 @@ Defaults (overridable via env):
 - `JWT_SECRET` — read in `crates/server/src/main.rs`; when unset the server logs a warning and falls back to the public `api::DEV_JWT_SECRET` (`dev-secret-change-me`). Always set it in production.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` — optional; unset disables OTLP export
 - `COOKIE_SECURE` — defaults to `true`; set `false` only for plain-http local clients that won't send `Secure` cookies to localhost
-- `CORS_ALLOWED_ORIGINS` — comma-separated frontend origins allowed to send credentials; defaults to `http://localhost:3000,http://localhost:5173`
+- `CORS_ALLOWED_ORIGINS` — comma-separated frontend origins allowed to send credentials; defaults to `http://localhost:5173`, the web client's pinned dev origin (its `vite.config.ts` uses `strictPort`)
 - `PORT` — defaults to `8080`
 
 ## Running the Project
