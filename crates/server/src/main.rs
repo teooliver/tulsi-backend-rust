@@ -47,7 +47,15 @@ async fn main() {
         }
     };
 
-    let app = api::build_app(pool, redis_cache, prometheus_handle)
+    let jwt_secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| {
+        tracing::warn!(
+            "JWT_SECRET is not set: signing tokens with the public development secret. \
+             Anyone can forge login tokens for this server. Set JWT_SECRET in production."
+        );
+        api::DEV_JWT_SECRET.to_string()
+    });
+
+    let app = api::build_app(pool, redis_cache, prometheus_handle, &jwt_secret)
         .layer(CorsLayer::permissive());
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());

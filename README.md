@@ -48,7 +48,7 @@ Default environment (overridable):
 
 - `DATABASE_URL` — `postgres://db_user_test:12345@localhost:5432/tulsi_test_db`
 - `REDIS_URL` — `redis://localhost:6379` (optional; app runs without it)
-- `JWT_SECRET` — `dev-secret-change-me` (set this in production)
+- `JWT_SECRET` — `dev-secret-change-me`, with a startup warning (set this in production)
 - `PORT` — `8080`
 
 The server listens on `http://localhost:8080`.

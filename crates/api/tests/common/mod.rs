@@ -16,7 +16,12 @@ pub async fn setup_test_app() -> Router {
     let prometheus_handle = PrometheusBuilder::new()
         .install_recorder()
         .unwrap_or_else(|_| PrometheusBuilder::new().build_recorder().handle());
-    api::build_app(pool, None, prometheus_handle)
+    api::build_app(pool, None, prometheus_handle, &test_jwt_secret())
+}
+
+/// The secret `setup_test_app()` signs with; `mint_token()` must use the same one.
+pub fn test_jwt_secret() -> String {
+    std::env::var("JWT_SECRET").unwrap_or_else(|_| api::DEV_JWT_SECRET.to_string())
 }
 
 pub async fn setup_test_db() -> PgPool {
@@ -106,8 +111,7 @@ pub async fn register_user(server: &TestServer, name: &str, email: &str) -> serd
 /// Use this for tests on handlers that don't store the auth user via FK.
 #[allow(dead_code)]
 pub fn mint_token(user_id: Uuid) -> String {
-    let secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| "dev-secret-change-me".to_string());
-    auth::create_token(&secret, user_id, "test@example.com")
+    auth::create_token(&test_jwt_secret(), user_id, "test@example.com")
         .expect("Failed to mint test JWT")
 }
 

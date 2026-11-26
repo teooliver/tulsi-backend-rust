@@ -156,7 +156,7 @@ Defaults (overridable via env):
 - `DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5432/tulsi_test_db`
 - `TEST_DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test`
 - `REDIS_URL` — optional; unset means run without cache
-- `JWT_SECRET` — defaults to `dev-secret-change-me` (override in production)
+- `JWT_SECRET` — read in `crates/server/src/main.rs`; when unset the server logs a warning and falls back to the public `api::DEV_JWT_SECRET` (`dev-secret-change-me`). Always set it in production.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` — optional; unset disables OTLP export
 - `PORT` — defaults to `8080`
 

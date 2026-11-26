@@ -147,12 +147,17 @@ impl utoipa::Modify for SecurityAddon {
 )]
 struct ApiDoc;
 
-pub fn build_app(pool: PgPool, cache: Option<RedisCache>, prometheus_handle: PrometheusHandle) -> Router {
-    let jwt_secret = JwtSecret(
-        std::env::var("JWT_SECRET")
-            .unwrap_or_else(|_| "dev-secret-change-me".to_string())
-            .into(),
-    );
+/// Publicly known fallback JWT signing secret for local development and tests.
+/// Anyone can forge tokens with it, so production must set `JWT_SECRET`.
+pub const DEV_JWT_SECRET: &str = "dev-secret-change-me";
+
+pub fn build_app(
+    pool: PgPool,
+    cache: Option<RedisCache>,
+    prometheus_handle: PrometheusHandle,
+    jwt_secret: &str,
+) -> Router {
+    let jwt_secret = JwtSecret(jwt_secret.into());
 
     let task_repo = Arc::new(TaskRepository::new(pool.clone(), cache.clone()));
     let task_history_repo = Arc::new(TaskHistoryRepository::new(pool.clone()));
