@@ -1309,7 +1309,7 @@
                 "{{userId}}"
               ]
             },
-            "description": "Known issue: returns 500 if the user has any task history, because task_history.user_id has no ON DELETE rule."
+            "description": "Deletes the user. Their task history is kept with user_id set to null, and tasks they authored or were assigned keep existing with those fields cleared."
           }
         }
       ],

@@ -20,7 +20,8 @@ pub enum TaskEventType {
 pub struct TaskHistory {
     pub id: Uuid,
     pub task_id: Uuid,
-    pub user_id: Uuid,
+    /// The User who made the change; `None` once that User has been deleted.
+    pub user_id: Option<Uuid>,
     pub event_type: TaskEventType,
     pub old_value: Option<String>,
     pub new_value: Option<String>,
