@@ -13,7 +13,7 @@ use utoipa_swagger_ui::SwaggerUi;
 
 use auth::{JwtSecret, require_auth};
 use cache::RedisCache;
-use observability::{health_handler, metrics_handler};
+use observability::{health_handler, metrics_handler, track_http_metrics};
 use repositories::board_repository::BoardRepository;
 use repositories::column_repository::ColumnRepository;
 use repositories::label_repository::LabelRepository;
@@ -210,6 +210,7 @@ pub fn build_app(
         .layer(Extension(jwt_secret))
         .layer(Extension(refresh_token_repo))
         .layer(Extension(cookie_settings))
+        .layer(middleware::from_fn(track_http_metrics))
         .layer(TraceLayer::new_for_http());
 
     all_routes

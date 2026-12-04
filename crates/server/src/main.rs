@@ -5,7 +5,7 @@ use cache::RedisCache;
 
 #[tokio::main]
 async fn main() {
-    let prometheus_handle = observability::init_observability();
+    let observability = observability::init_observability();
 
     let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://db_user_test:12345@localhost:5432/tulsi_test_db".to_string()
@@ -62,7 +62,12 @@ async fn main() {
         jwt_secret,
         secure_cookies,
     };
-    let app = api::build_app(pool, redis_cache, prometheus_handle, auth_config).layer(cors_layer());
+    let app = api::build_app(
+        pool,
+        redis_cache,
+        observability.prometheus_handle.clone(),
+        auth_config,
+    ).layer(cors_layer());
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
     let addr = format!("0.0.0.0:{port}");
@@ -71,7 +76,39 @@ async fn main() {
         .unwrap_or_else(|e| panic!("Failed to bind to {addr}: {e}"));
 
     tracing::info!("Server running on http://{addr}");
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .unwrap();
+
+    tracing::info!("Server stopped; flushing telemetry");
+    observability.shutdown().await;
+}
+
+/// Resolves on Ctrl-C or SIGTERM (what `docker stop` and Kubernetes send), so
+/// in-flight requests finish and buffered telemetry is flushed before exit.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to listen for Ctrl-C");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to listen for SIGTERM")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+    tracing::info!("Shutdown signal received; draining in-flight requests");
 }
 
 /// Where the web client (`clients/tulsi-web`) runs in development. Its Vite

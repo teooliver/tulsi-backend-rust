@@ -1,9 +1,10 @@
 use axum::Router;
 use axum::http::{HeaderValue, header};
 use axum_test::TestServer;
-use metrics_exporter_prometheus::PrometheusBuilder;
+use metrics_exporter_prometheus::PrometheusHandle;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use std::sync::OnceLock;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -12,15 +13,26 @@ use uuid::Uuid;
 #[allow(dead_code)]
 pub async fn setup_test_app() -> Router {
     let pool = setup_test_db().await;
-    // Use a local recorder when the global one is already installed (parallel tests).
-    let prometheus_handle = PrometheusBuilder::new()
-        .install_recorder()
-        .unwrap_or_else(|_| PrometheusBuilder::new().build_recorder().handle());
+    let prometheus_handle = prometheus_handle();
     let auth_config = api::AuthConfig {
         jwt_secret: test_jwt_secret(),
         secure_cookies: true,
     };
     api::build_app(pool, None, prometheus_handle, auth_config)
+}
+
+/// The global Prometheus recorder, installed once per test binary and shared by
+/// every test app, so `/metrics` shows what the `metrics` macros recorded.
+/// Counters accumulate across the tests in a binary.
+pub fn prometheus_handle() -> PrometheusHandle {
+    static HANDLE: OnceLock<PrometheusHandle> = OnceLock::new();
+    HANDLE
+        .get_or_init(|| {
+            observability::prometheus_builder()
+                .install_recorder()
+                .expect("failed to install Prometheus recorder")
+        })
+        .clone()
 }
 
 /// The secret `setup_test_app()` signs with; `mint_token()` must use the same one.

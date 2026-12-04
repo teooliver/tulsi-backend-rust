@@ -39,3 +39,13 @@ Known weaknesses we've chosen not to fix yet. Each entry says what's wrong, why 
 **Why it matters:** The table grows by one row per refresh per session, which is roughly one every 15 minutes while a user is active. Lookups stay fast (`token_hash` is unique and indexed), but the table keeps growing.
 
 **Fix:** Periodically run `DELETE FROM refresh_tokens WHERE expires_at < NOW() - INTERVAL '1 day'` from a background task or a cron job. Keep used rows until they expire, because reuse detection needs them.
+
+## Traces stop at the request span
+
+**Problem:** The server doesn't read the incoming `traceparent` header, so each request starts a new trace instead of joining the caller's (for example the web client's). Below the request span there are no spans: repositories, SQL queries and Redis calls aren't instrumented.
+
+**Why it matters:** In Tempo you see that a request was slow but not which query made it slow, and you can't follow one user action from the frontend through to the API.
+
+**Fix:** Set `opentelemetry_sdk::propagation::TraceContextPropagator` as the global propagator in `init_observability()`. Give `TraceLayer` a `make_span_with` that extracts the context from the request headers and calls `span.set_parent(...)` (from `tracing_opentelemetry::OpenTelemetrySpanExt`). Add `#[tracing::instrument(skip(self))]` to repository methods so each query gets a child span.
+
+**Context:** Noted when RED metrics and graceful telemetry shutdown were added.

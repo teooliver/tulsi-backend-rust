@@ -1,9 +1,12 @@
+use std::time::Instant;
+
 use axum::{
-    extract::State,
+    extract::{MatchedPath, Request, State},
     http::StatusCode,
-    response::IntoResponse,
+    middleware::Next,
+    response::{IntoResponse, Response},
 };
-use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
+use metrics_exporter_prometheus::{Matcher, PrometheusBuilder, PrometheusHandle};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::WithExportConfig;
 use opentelemetry_sdk::{
@@ -18,12 +21,72 @@ use tracing_subscriber::{
     util::SubscriberInitExt,
 };
 
+/// Counter of finished HTTP requests, labelled by `method`, `route` and `status`.
+pub const HTTP_REQUESTS_TOTAL: &str = "http_requests_total";
+/// Histogram of HTTP request durations in seconds, labelled like [`HTTP_REQUESTS_TOTAL`].
+pub const HTTP_REQUEST_DURATION_SECONDS: &str = "http_request_duration_seconds";
+
+/// Latency buckets (seconds) for [`HTTP_REQUEST_DURATION_SECONDS`]. Without
+/// buckets the Prometheus exporter renders histograms as summaries, which
+/// can't be aggregated across instances.
+const HTTP_DURATION_BUCKETS: &[f64] = &[
+    0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
+];
+
+/// Route label for requests that matched no route (404s), so random paths
+/// can't create unbounded label values.
+const UNMATCHED_ROUTE: &str = "unmatched";
+
+/// Everything `init_observability()` set up that the server needs later:
+/// the handle that renders `/metrics`, and the OTLP providers to flush on exit.
+pub struct Observability {
+    pub prometheus_handle: PrometheusHandle,
+    otel: Option<OtelProviders>,
+}
+
+struct OtelProviders {
+    tracer: SdkTracerProvider,
+    meter: SdkMeterProvider,
+}
+
+impl Observability {
+    /// Flush buffered spans and metrics to the OTLP endpoint and stop the
+    /// exporters. Call once, after the server has stopped serving requests.
+    /// Does nothing when OTLP export is disabled.
+    pub async fn shutdown(self) {
+        let Some(otel) = self.otel else { return };
+        // The SDK's shutdown blocks until the final export finishes, so keep
+        // it off the async worker threads.
+        let result = tokio::task::spawn_blocking(move || {
+            if let Err(e) = otel.tracer.shutdown() {
+                eprintln!("failed to shut down OTLP tracer provider: {e}");
+            }
+            if let Err(e) = otel.meter.shutdown() {
+                eprintln!("failed to shut down OTLP meter provider: {e}");
+            }
+        })
+        .await;
+        if let Err(e) = result {
+            eprintln!("OTLP shutdown task failed: {e}");
+        }
+    }
+}
+
+/// A Prometheus builder with this app's histogram buckets. Install it as the
+/// global recorder (`install_recorder()`) so the `metrics` macros record into it.
+pub fn prometheus_builder() -> PrometheusBuilder {
+    PrometheusBuilder::new()
+        .set_buckets_for_metric(
+            Matcher::Full(HTTP_REQUEST_DURATION_SECONDS.to_string()),
+            HTTP_DURATION_BUCKETS,
+        )
+        .expect("HTTP duration buckets are not empty")
+}
+
 /// Initialize the full observability stack: tracing, metrics, and optionally OTLP export.
-///
-/// Returns a `PrometheusHandle` to serve the `/metrics` endpoint.
-pub fn init_observability() -> PrometheusHandle {
+pub fn init_observability() -> Observability {
     // Prometheus metrics recorder
-    let prometheus_handle = PrometheusBuilder::new()
+    let prometheus_handle = prometheus_builder()
         .install_recorder()
         .expect("failed to install Prometheus recorder");
 
@@ -39,10 +102,10 @@ pub fn init_observability() -> PrometheusHandle {
     // Try to set up OTLP if endpoint is configured
     let otlp_endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").ok();
 
-    if let Some(endpoint) = otlp_endpoint {
+    let otel = if let Some(endpoint) = otlp_endpoint {
         let tracer_provider = build_tracer_provider(&endpoint);
         let tracer = tracer_provider.tracer("tulsi-rust-backend");
-        build_meter_provider(&endpoint);
+        let meter_provider = build_meter_provider(&endpoint);
 
         if json_logging {
             let otel_layer = tracing_opentelemetry::layer().with_tracer(tracer);
@@ -60,8 +123,14 @@ pub fn init_observability() -> PrometheusHandle {
                 .init();
         }
 
-        opentelemetry::global::set_tracer_provider(tracer_provider);
+        opentelemetry::global::set_tracer_provider(tracer_provider.clone());
+        opentelemetry::global::set_meter_provider(meter_provider.clone());
         tracing::info!(otlp.endpoint = %endpoint, "OpenTelemetry OTLP export enabled");
+
+        Some(OtelProviders {
+            tracer: tracer_provider,
+            meter: meter_provider,
+        })
     } else {
         if json_logging {
             Registry::default()
@@ -76,9 +145,13 @@ pub fn init_observability() -> PrometheusHandle {
         }
 
         tracing::info!("OpenTelemetry OTLP export disabled (set OTEL_EXPORTER_OTLP_ENDPOINT to enable)");
-    }
+        None
+    };
 
-    prometheus_handle
+    Observability {
+        prometheus_handle,
+        otel,
+    }
 }
 
 fn build_tracer_provider(endpoint: &str) -> SdkTracerProvider {
@@ -93,18 +166,42 @@ fn build_tracer_provider(endpoint: &str) -> SdkTracerProvider {
         .build()
 }
 
-fn build_meter_provider(endpoint: &str) {
+fn build_meter_provider(endpoint: &str) -> SdkMeterProvider {
     let exporter = opentelemetry_otlp::MetricExporter::builder()
         .with_tonic()
         .with_endpoint(endpoint)
         .build()
         .expect("failed to create OTLP metrics exporter");
 
-    let meter_provider = SdkMeterProvider::builder()
+    SdkMeterProvider::builder()
         .with_periodic_exporter(exporter)
-        .build();
+        .build()
+}
 
-    opentelemetry::global::set_meter_provider(meter_provider);
+/// Middleware recording [`HTTP_REQUESTS_TOTAL`] and [`HTTP_REQUEST_DURATION_SECONDS`]
+/// for every request. Add it with `Router::layer` so `MatchedPath` is available:
+/// the `route` label is the route template (`/tasks/{id}`), never the raw path,
+/// to keep label cardinality bounded.
+pub async fn track_http_metrics(request: Request, next: Next) -> Response {
+    let start = Instant::now();
+    let method = request.method().to_string();
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or_else(|| UNMATCHED_ROUTE.to_string(), |p| p.as_str().to_string());
+
+    let response = next.run(request).await;
+
+    let labels = [
+        ("method", method),
+        ("route", route),
+        ("status", response.status().as_u16().to_string()),
+    ];
+    metrics::counter!(HTTP_REQUESTS_TOTAL, &labels).increment(1);
+    metrics::histogram!(HTTP_REQUEST_DURATION_SECONDS, &labels)
+        .record(start.elapsed().as_secs_f64());
+
+    response
 }
 
 /// Handler for GET /metrics — returns Prometheus-format metrics.
