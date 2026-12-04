@@ -12,7 +12,7 @@ The canonical project conventions (architecture, entities, endpoints, layer rule
 docker compose up -d db db-test redis      # deps only (dev DB 5432, test DB 5433, Redis 6379)
 cargo run -p server                        # API on :8080, migrations run on startup
 PORT=9090 cargo run -p server              # alternate port
-cargo run -p seed                          # populate dev DB with fake data
+cargo run -p seed                          # populate dev DB with fake data; log in as seed@example.com / password123
 
 cargo build --workspace
 cargo clippy --workspace --all-targets     # lints configured in [workspace.lints]
@@ -30,7 +30,8 @@ cargo test -p api --test http_task_test create_task        # single test by name
 - Tasks are never physically deleted: `DELETE /tasks/{id}` sets `deleted_at`. Any new query reading or updating `tasks` must add `deleted_at IS NULL` (see `docs/adr/0001-deleted-tasks-are-kept.md`).
 - `setup_test_app()` builds the app with `cache = None`, so Redis caching paths and cache-key invalidation in repositories are **not** exercised by the test suite. When changing a repository write method, manually check that every affected cache key (e.g. `boards:all`, per-id keys, and related list keys like a board's projects) is deleted. See `docs/redis-caching.md`.
 - Handlers that reference the auth user via FK (creating tasks, task history, saved views) need a real registered user — use `auth_token()`/`authed_server()`. There is no `POST /users`; create extra users in HTTP tests with `common::register_user()`. `mint_token()`/`fake_authed_server()` skip the DB and only work for handlers that don't persist the user id. Repository tests that create tasks get an Author from `common::make_user(&pool)`.
-- `JWT_SECRET` is read in both `api::build_app()` and the test helper `mint_token()`; they must agree (both default to `dev-secret-change-me`).
+- Refresh tokens are cookies, not JSON. In tests, read one with `response.cookie("refresh_token")` and send it with `.add_cookie(...)` (see `http_refresh_test.rs`). Test apps use `secure_cookies: true`. Each refresh token works once, so a test that refreshes twice must use the new cookie from the first response.
+- `JWT_SECRET` is read in `crates/server/src/main.rs` and passed into `api::build_app()`. Tests sign and verify with `common::test_jwt_secret()` (the env var, else `api::DEV_JWT_SECRET`), so `setup_test_app()` and `mint_token()` always agree.
 
 ## Further docs
 

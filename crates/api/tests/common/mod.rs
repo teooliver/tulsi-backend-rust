@@ -1,9 +1,10 @@
 use axum::Router;
 use axum::http::{HeaderValue, header};
 use axum_test::TestServer;
-use metrics_exporter_prometheus::PrometheusBuilder;
+use metrics_exporter_prometheus::PrometheusHandle;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use std::sync::OnceLock;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -12,11 +13,31 @@ use uuid::Uuid;
 #[allow(dead_code)]
 pub async fn setup_test_app() -> Router {
     let pool = setup_test_db().await;
-    // Use a local recorder when the global one is already installed (parallel tests).
-    let prometheus_handle = PrometheusBuilder::new()
-        .install_recorder()
-        .unwrap_or_else(|_| PrometheusBuilder::new().build_recorder().handle());
-    api::build_app(pool, None, prometheus_handle)
+    let prometheus_handle = prometheus_handle();
+    let auth_config = api::AuthConfig {
+        jwt_secret: test_jwt_secret(),
+        secure_cookies: true,
+    };
+    api::build_app(pool, None, prometheus_handle, auth_config)
+}
+
+/// The global Prometheus recorder, installed once per test binary and shared by
+/// every test app, so `/metrics` shows what the `metrics` macros recorded.
+/// Counters accumulate across the tests in a binary.
+pub fn prometheus_handle() -> PrometheusHandle {
+    static HANDLE: OnceLock<PrometheusHandle> = OnceLock::new();
+    HANDLE
+        .get_or_init(|| {
+            observability::prometheus_builder()
+                .install_recorder()
+                .expect("failed to install Prometheus recorder")
+        })
+        .clone()
+}
+
+/// The secret `setup_test_app()` signs with; `mint_token()` must use the same one.
+pub fn test_jwt_secret() -> String {
+    std::env::var("JWT_SECRET").unwrap_or_else(|_| api::DEV_JWT_SECRET.to_string())
 }
 
 pub async fn setup_test_db() -> PgPool {
@@ -46,7 +67,7 @@ pub async fn setup_test_db() -> PgPool {
 
     // Clean data before each test (CASCADE handles dependent tables like saved_views, task_history, task_labels)
     sqlx::raw_sql(
-        "TRUNCATE tasks, columns, projects, boards, users, saved_views, labels RESTART IDENTITY CASCADE",
+        "TRUNCATE tasks, columns, projects, boards, users, saved_views, labels, refresh_tokens RESTART IDENTITY CASCADE",
     )
     .execute(&pool)
     .await
@@ -106,8 +127,7 @@ pub async fn register_user(server: &TestServer, name: &str, email: &str) -> serd
 /// Use this for tests on handlers that don't store the auth user via FK.
 #[allow(dead_code)]
 pub fn mint_token(user_id: Uuid) -> String {
-    let secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| "dev-secret-change-me".to_string());
-    auth::create_token(&secret, user_id, "test@example.com")
+    auth::create_token(&test_jwt_secret(), user_id, "test@example.com")
         .expect("Failed to mint test JWT")
 }
 

@@ -12,14 +12,14 @@ Tulsi is a task management backend built with **Rust**, **Axum**, and **PostgreS
 - **Migrations:** `sqlx::migrate!` against the `migrations/` directory (tracked in `_sqlx_migrations`)
 - **Cache:** Redis 7 (optional — app runs without it)
 - **Async Runtime:** Tokio
-- **Auth:** JWT (`jsonwebtoken`) + Argon2 password hashing
+- **Auth:** short-lived access JWTs (`jsonwebtoken`, 15 min) + rotating refresh tokens in an httpOnly cookie (30 days) + Argon2 password hashing
 - **Serialization:** Serde / serde_json
 - **IDs:** UUID v4
 - **Timestamps:** chrono (UTC)
 - **Logging / Tracing:** tracing + tracing-subscriber, OpenTelemetry OTLP (optional)
 - **Metrics:** `metrics` + Prometheus exporter at `/metrics`
 - **API Docs:** utoipa + Swagger UI at `/swagger-ui`
-- **CORS:** tower-http (permissive in dev)
+- **CORS:** tower-http, credentialed, limited to `CORS_ALLOWED_ORIGINS`
 
 ## Architecture
 
@@ -29,7 +29,7 @@ This project strictly follows the **Repository Pattern**, split across a Cargo
 
 ```
 Cargo.toml                           # Virtual workspace manifest + [workspace.dependencies]
-migrations/                          # Numbered SQL files (001_..015_); applied via sqlx::migrate!
+migrations/                          # Numbered SQL files (001_..017_); applied via sqlx::migrate!
 crates/
 ├── models/        src/lib.rs + *.rs # Domain types and DTOs (auth, user, project, board, column,
 │                                    # task, task_history, saved_view, label)
@@ -61,14 +61,16 @@ them; `server` is a thin binary over `api`.
 | **Project** | `projects` | `id` (UUID), `name`, `description`, `created_at`, `updated_at` |
 | **Column** | `columns` | `id` (UUID), `name`, `position`, `board_id` (FK → `boards`), `created_at`, `updated_at` |
 | **Task** | `tasks` | `id` (UUID), `title`, `description`, `project_id` (nullable FK → `projects`), `column_id` (nullable FK → `columns`), `author` (nullable FK → `users`; set from the logged-in user on create, never changes), `assigned_to` (nullable FK → `users`), `deleted_at` (nullable; set when the task is deleted), `created_at`, `updated_at` |
-| **TaskHistory** | `task_history` | `id`, `task_id` (FK → `tasks`), `user_id` (FK → `users`), `event_type` (`task_event_type` enum), `old_value` (nullable text), `new_value` (nullable text), `created_at` |
+| **TaskHistory** | `task_history` | `id`, `task_id` (FK → `tasks`), `user_id` (nullable FK → `users`; set to `NULL` when the user is deleted), `event_type` (`task_event_type` enum), `old_value` (nullable text), `new_value` (nullable text), `created_at` |
 | **SavedView** | `saved_views` | `id`, `name`, `description`, `owner_id` (FK → `users`), `filters` (JSONB), `created_at`, `updated_at` — saved task filters owned by a user |
 | **Label** | `labels` | `id` (UUID), `name` (UNIQUE), `color` (nullable), `created_at`, `updated_at` |
 | **TaskLabel** | `task_labels` | `task_id` (FK → `tasks`), `label_id` (FK → `labels`) — many-to-many join |
+| **RefreshToken** | `refresh_tokens` | `id`, `user_id` (FK → `users`, cascade), `token_hash` (SHA-256, UNIQUE), `expires_at`, `used_at` (set when exchanged at `/auth/refresh`), `revoked_at` (logout / reuse), `created_at` |
 
 - A **Board** has many **Columns**. A **Task** is on a Board only through its Column; **Projects** are not linked to Boards.
 - A **Project** can have many **Tasks** (one-to-many). `project_id` on tasks is nullable; deleting a project sets it to `NULL`.
 - A **Task** optionally lives in a **Column** (Kanban placement) has an optional **Author** and an optional **Assignee** (both **Users**).
+- **Auth sessions:** login/register issue a 15-minute access JWT (sent as `Authorization: Bearer`) and a 30-day refresh token in an httpOnly, `SameSite=Strict`, `Path=/auth` cookie. Each refresh token works once: `/auth/refresh` marks it used and issues a new one. Presenting a used token again revokes every refresh token of that user (likely theft). `require_auth` never touches the DB, so revocation takes effect when the access token expires.
 - Deleting a **Task** marks it deleted (`deleted_at`) instead of removing the row, so its history survives. Every task query must filter `deleted_at IS NULL`; a deleted task behaves as not found everywhere except `GET /tasks/{id}/history` (see `docs/adr/0001-deleted-tasks-are-kept.md`).
 - **TaskHistory** records a task's life — written by the task create, update, delete and move handlers. Event types: `task_created`, `task_deleted`, `title_changed`, `description_changed`, `column_changed`, `assignment_changed`, `project_changed` (snake_case in the database, PascalCase such as `TaskCreated` in JSON and the `?event_type=` filter). Label changes are **not** recorded.
 - A **Task** can have many **Labels** and vice versa via `task_labels` (many-to-many). Deleting a task or label cascades to the join rows.
@@ -82,9 +84,12 @@ Public:
 | GET | `/health` | Liveness check (also pings DB) |
 | GET | `/metrics` | Prometheus metrics |
 | GET | `/swagger-ui` | OpenAPI / Swagger UI |
-| POST | `/auth/register` | Register a new user, returns JWT |
-| POST | `/auth/login` | Log in, returns JWT |
+| POST | `/auth/register` | Register a new user (the only way to create one); returns an access JWT and sets the `refresh_token` cookie |
+| POST | `/auth/login` | Log in; returns an access JWT and sets the `refresh_token` cookie |
+| POST | `/auth/refresh` | Exchange the `refresh_token` cookie for a new access JWT and a new cookie |
+| POST | `/auth/logout` | Revoke the current refresh token and clear the cookie |
 | GET | `/auth/me` | Current user (requires JWT) |
+| POST | `/auth/logout-all` | Revoke all of the current user's refresh tokens (requires JWT) |
 
 Protected (require `Authorization: Bearer <jwt>`):
 
@@ -156,8 +161,10 @@ Defaults (overridable via env):
 - `DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5432/tulsi_test_db`
 - `TEST_DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test`
 - `REDIS_URL` — optional; unset means run without cache
-- `JWT_SECRET` — defaults to `dev-secret-change-me` (override in production)
+- `JWT_SECRET` — read in `crates/server/src/main.rs`; when unset the server logs a warning and falls back to the public `api::DEV_JWT_SECRET` (`dev-secret-change-me`). Always set it in production.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` — optional; unset disables OTLP export
+- `COOKIE_SECURE` — defaults to `true`; set `false` only for plain-http local clients that won't send `Secure` cookies to localhost
+- `CORS_ALLOWED_ORIGINS` — comma-separated frontend origins allowed to send credentials; defaults to `http://localhost:5173`, the web client's pinned dev origin (its `vite.config.ts` uses `strictPort`)
 - `PORT` — defaults to `8080`
 
 ## Running the Project

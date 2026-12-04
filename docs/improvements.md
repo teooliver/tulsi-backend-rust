@@ -11,3 +11,41 @@ Known weaknesses we've chosen not to fix yet. Each entry says what's wrong, why 
 **Fix:** In `update_user` and `delete_user` (`crates/api/src/handlers/user_handler.rs`), compare the path `id` with the caller's `AuthUser.user_id` and return `403 Forbidden` when they differ. Saved Views already scope access to their owner the same way. If admins should be able to manage other Users, that needs roles first. A cleaner option may be to replace these with `PUT /auth/me` and `DELETE /auth/me`, which can only act on the caller.
 
 **Context:** Noted when `POST /users` was removed in favour of `/auth/register`, the only way to create a User now.
+
+## Server starts without `JWT_SECRET`
+
+**Problem:** When `JWT_SECRET` is unset, `crates/server/src/main.rs` logs a warning and signs tokens with `api::DEV_JWT_SECRET`, which is public in this repo.
+
+**Why it matters:** A deployment that forgets the variable still runs, and anyone can forge a token for any User. The warning is easy to miss in production logs.
+
+**Fix:** Refuse to start in release builds (`#[cfg(not(debug_assertions))]`, or an explicit `APP_ENV=production`) when `JWT_SECRET` is missing, and keep the warning plus fallback for `cargo run`. It's also worth rejecting secrets that are too short.
+
+**Context:** For now we chose to warn only, so local setup stays unchanged.
+
+## Refresh cookie relies on SameSite for CSRF protection
+
+**Problem:** `/auth/refresh` and `/auth/logout` are authenticated only by the `refresh_token` cookie. Cross-site request forgery is blocked solely by `SameSite=Strict`.
+
+**Why it matters:** That works while the frontend and API share a site (`app.example.com` and `api.example.com`, or localhost ports). Hosting them on unrelated domains would need `SameSite=None`, and the endpoints would then be open to CSRF.
+
+**Fix:** If a cross-site deployment is ever needed, add a CSRF token (for example a double-submit cookie checked against an `X-CSRF-Token` header) to the cookie-authenticated endpoints, or check the `Origin` header against `CORS_ALLOWED_ORIGINS`.
+
+**Context:** Chosen with the httpOnly refresh cookie design.
+
+## Used and expired refresh tokens are never deleted
+
+**Problem:** Every refresh creates a row in `refresh_tokens`. Used, revoked and expired rows stay until their user is deleted.
+
+**Why it matters:** The table grows by one row per refresh per session, which is roughly one every 15 minutes while a user is active. Lookups stay fast (`token_hash` is unique and indexed), but the table keeps growing.
+
+**Fix:** Periodically run `DELETE FROM refresh_tokens WHERE expires_at < NOW() - INTERVAL '1 day'` from a background task or a cron job. Keep used rows until they expire, because reuse detection needs them.
+
+## Traces stop at the request span
+
+**Problem:** The server doesn't read the incoming `traceparent` header, so each request starts a new trace instead of joining the caller's (for example the web client's). Below the request span there are no spans: repositories, SQL queries and Redis calls aren't instrumented.
+
+**Why it matters:** In Tempo you see that a request was slow but not which query made it slow, and you can't follow one user action from the frontend through to the API.
+
+**Fix:** Set `opentelemetry_sdk::propagation::TraceContextPropagator` as the global propagator in `init_observability()`. Give `TraceLayer` a `make_span_with` that extracts the context from the request headers and calls `span.set_parent(...)` (from `tracing_opentelemetry::OpenTelemetrySpanExt`). Add `#[tracing::instrument(skip(self))]` to repository methods so each query gets a child span.
+
+**Context:** Noted when RED metrics and graceful telemetry shutdown were added.

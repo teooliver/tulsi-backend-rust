@@ -57,9 +57,11 @@ dependencies = [
  "argon2",
  "auth",
  "axum 0.8.8",
+ "axum-extra",
  "axum-test",
  "cache",
  "chrono",
+ "cookie",
  "metrics-exporter-prometheus",
  "models",
  "observability",
@@ -168,8 +170,10 @@ dependencies = [
  "axum 0.8.8",
  "chrono",
  "jsonwebtoken",
+ "rand 0.9.2",
  "serde",
  "serde_json",
+ "sha2",
  "uuid",
 ]
 
@@ -295,6 +299,29 @@ dependencies = [
  "mime",
  "pin-project-lite",
  "sync_wrapper",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+]
+
+[[package]]
+name = "axum-extra"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9963ff19f40c6102c76756ef0a46004c0d58957d87259fc9208ff8441c12ab96"
+dependencies = [
+ "axum 0.8.8",
+ "axum-core 0.5.6",
+ "bytes",
+ "cookie",
+ "futures-util",
+ "http",
+ "http-body",
+ "http-body-util",
+ "mime",
+ "pin-project-lite",
+ "rustversion",
+ "serde_core",
  "tower-layer",
  "tower-service",
  "tracing",
@@ -503,6 +530,7 @@ version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ddef33a339a91ea89fb53151bd0a4689cfce27055c291dfa69945475d22c747"
 dependencies = [
+ "percent-encoding",
  "time",
  "version_check",
 ]
@@ -1760,11 +1788,13 @@ name = "observability"
 version = "0.1.0"
 dependencies = [
  "axum 0.8.8",
+ "metrics",
  "metrics-exporter-prometheus",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "sqlx",
+ "tokio",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
@@ -2284,6 +2314,7 @@ name = "repositories"
 version = "0.1.0"
 dependencies = [
  "cache",
+ "chrono",
  "models",
  "sqlx",
  "uuid",
@@ -2525,6 +2556,7 @@ dependencies = [
 name = "seed"
 version = "0.1.0"
 dependencies = [
+ "argon2",
  "fake",
  "rand 0.9.2",
  "sqlx",
