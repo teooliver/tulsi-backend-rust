@@ -9,23 +9,47 @@ touch the cache.
 - **Writes:** run the SQL, then delete every key that may now hold a stale copy.
   The new value is not written to the cache; the next read refills it.
 
-Redis is optional. If `REDIS_URL` is unset, invalid or unreachable at startup,
-the server logs it and runs without a cache. Redis errors at runtime are logged
-as warnings and treated as cache misses, so a request never fails because of
-Redis.
+Redis is optional, and an unavailable Redis slows requests down slightly but
+never fails or stalls them. See [When Redis is down](#when-redis-is-down).
 
 ## Where the code lives
 
 | Piece | Location |
 |---|---|
-| Connecting (from `REDIS_URL`) | `crates/server/src/main.rs` |
-| `RedisCache` (`get`, `set`, `delete`) | `crates/cache/src/lib.rs` |
+| Connecting (from `REDIS_URL`) | `crates/server/src/main.rs`, calling `RedisCache::connect` |
+| `RedisCache` (`connect`, `get`, `set`, `delete`) and its timeouts | `crates/cache/src/lib.rs` |
 | Passing `Option<RedisCache>` to every repository | `build_app()` in `crates/api/src/lib.rs` |
 | Every key (`keys::task(id)`, `keys::TASKS_ALL`, …) and the shared task keys (`TaskPlacement`, `task_keys`) | `crates/repositories/src/cache_keys.rs` |
 | Reads and invalidation | each `crates/repositories/src/*_repository.rs` |
 
 `RedisCache` wraps a `redis::aio::ConnectionManager`, which reconnects on its
-own and is cheap to clone. `delete` sends all keys in a single `DEL`.
+own and is cheap to clone. `delete` sends all keys in a single `DEL`. Always
+create it with `RedisCache::connect`, which sets the timeouts below; there is
+no constructor that takes a bare `ConnectionManager`.
+
+## When Redis is down
+
+| Situation | Behaviour |
+|---|---|
+| `REDIS_URL` unset | Logs "Running without cache"; every read goes to Postgres |
+| `REDIS_URL` set, Redis unreachable at startup | `connect` gives up within about 2 seconds (one retry, 500 ms connection timeout), logs a warning, and the server runs without a cache for its lifetime. Restart it to pick Redis up |
+| Redis goes down while running | Each cache operation gives up after 200 ms and counts as a miss (`result="error"` in `cache_lookups_total`), so reads come from Postgres. A cached read costs up to two timeouts (`GET`, then `SET`), so 200–400 ms extra |
+| Redis comes back | The connection manager reconnects on its own; hits resume |
+
+Each command is wrapped in `tokio::time::timeout` (`OPERATION_TIMEOUT`) on
+top of the connection's own response timeout, because a command issued while
+the manager is reconnecting waits for the reconnect, which the response
+timeout doesn't cover.
+
+**Why the explicit settings:** the redis crate's defaults have no connection
+or response timeout. In 0.27 its retry backoff adds up to about five minutes
+(the `factor` is applied as a multiplier on a 1-second base delay), and every
+command waits for a reconnect in progress. With the defaults, an unreachable
+Redis delayed startup by about 5 minutes and made every cached endpoint hang
+during an outage.
+
+A failed `DEL` during an outage leaves those keys stale until their TTL
+expires, if Redis kept its data.
 
 ## Keys
 
@@ -125,7 +149,10 @@ serializes Redis use. These tests **need Redis running**
 (`docker compose up -d redis`) and fail otherwise.
 
 Each test warms the cached reads, makes one write, then checks that the next
-reads see it.
+reads see it. `requests_fall_back_to_postgres_when_redis_goes_down_and_recover`
+connects through a small TCP proxy (`setup_cached_test_app_via`) that it cuts
+off and then restarts, checking that requests stay under 2 seconds during the
+outage and that the cache reconnects afterwards.
 
 ## Running it
 

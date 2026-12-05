@@ -442,6 +442,7 @@ dependencies = [
  "redis",
  "serde",
  "serde_json",
+ "tokio",
  "tracing",
  "uuid",
 ]
@@ -2647,7 +2648,6 @@ dependencies = [
  "axum 0.8.8",
  "cache",
  "observability",
- "redis",
  "sqlx",
  "tokio",
  "tower-http",

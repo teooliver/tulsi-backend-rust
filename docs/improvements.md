@@ -59,3 +59,13 @@ Known weaknesses we've chosen not to fix yet. Each entry says what's wrong, why 
 **Fix:** Options, cheapest first: lower the TTL for task lists; delete the keys a second time shortly after the write ("delayed double delete", e.g. a `tokio::spawn` with a 500 ms sleep); or version keys (a per-resource generation counter in Redis, bumped on write, included in the key) so stale refills land under a key nobody reads anymore.
 
 **Context:** Noted when cache invalidation for task writes and parent deletes was fixed and covered by `http_cache_test.rs` (see `docs/redis-caching.md`).
+
+## Requests pay cache timeouts during a Redis outage
+
+**Problem:** While Redis is down, every cached read waits for its `GET` and `SET` to time out (200 ms each) before falling back to Postgres.
+
+**Why it matters:** Requests stay correct and finish, but each cached read gets 200–400 ms slower for as long as the outage lasts.
+
+**Fix:** Add a small circuit breaker to `RedisCache`: after a few consecutive failures, skip Redis entirely for a few seconds, then let one request probe it. Upgrading the redis crate (0.27 → current) is also worth doing: newer versions fix the retry backoff calculation that made the defaults so slow.
+
+**Context:** Noted when connection and per-operation timeouts were added (see "When Redis is down" in `docs/redis-caching.md`).

@@ -11,7 +11,6 @@ observability = { path = "../observability" }
 axum = { workspace = true }
 tokio = { workspace = true }
 sqlx = { workspace = true }
-redis = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }
 

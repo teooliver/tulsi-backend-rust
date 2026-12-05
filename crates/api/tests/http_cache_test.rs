@@ -4,12 +4,22 @@
 
 mod common;
 
+use std::net::SocketAddr;
+use std::time::{Duration, Instant};
+
+use axum::Router;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum_test::TestServer;
 use serde_json::{Value, json};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinSet;
 
 async fn setup() -> TestServer {
-    let mut server = TestServer::new(common::setup_cached_test_app().await);
+    authed(common::setup_cached_test_app().await).await
+}
+
+async fn authed(app: Router) -> TestServer {
+    let mut server = TestServer::new(app);
     let token = common::auth_token(&server).await;
     server.add_header(
         header::AUTHORIZATION,
@@ -323,4 +333,121 @@ async fn cache_hits_are_counted() {
                 && l.contains(r#"result="hit""#)),
         "no cache hit recorded:\n{metrics}"
     );
+}
+
+/// A TCP proxy to the test Redis that a test can cut off (closing its listener
+/// and every connection, as if Redis went down) and start again on the same
+/// port.
+struct RedisProxy {
+    addr: SocketAddr,
+    tasks: JoinSet<()>,
+}
+
+impl RedisProxy {
+    async fn start(addr: SocketAddr) -> Self {
+        let listener = TcpListener::bind(addr).await.expect("bind proxy");
+        let addr = listener.local_addr().unwrap();
+        let target = match redis::Client::open(common::test_redis_url())
+            .unwrap()
+            .get_connection_info()
+            .addr
+            .clone()
+        {
+            redis::ConnectionAddr::Tcp(host, port) => format!("{host}:{port}"),
+            other => panic!("unsupported TEST_REDIS_URL address: {other:?}"),
+        };
+        let mut tasks = JoinSet::new();
+        tasks.spawn(async move {
+            let mut connections = JoinSet::new();
+            while let Ok((mut client, _)) = listener.accept().await {
+                let target = target.clone();
+                connections.spawn(async move {
+                    if let Ok(mut upstream) = TcpStream::connect(target).await {
+                        let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+                    }
+                });
+            }
+        });
+        Self { addr, tasks }
+    }
+
+    fn url(&self) -> String {
+        format!("redis://{}/15", self.addr)
+    }
+
+    /// Closes the listener and every open connection.
+    async fn stop(mut self) -> SocketAddr {
+        self.tasks.shutdown().await;
+        self.addr
+    }
+}
+
+/// Fails if a request takes longer than this with Redis down; falling back
+/// to Postgres should cost at most a few cache timeouts (200 ms each).
+const MAX_FALLBACK: Duration = Duration::from_secs(2);
+
+/// Gets `path`, failing the test if it doesn't answer within [`MAX_FALLBACK`]
+/// (a stalled request would otherwise hang the test for minutes).
+async fn timed_get(server: &TestServer, path: &str) -> (Value, Duration) {
+    let start = Instant::now();
+    let body = tokio::time::timeout(MAX_FALLBACK, get(server, path))
+        .await
+        .unwrap_or_else(|_| panic!("GET {path} stalled for over {MAX_FALLBACK:?}"));
+    (body, start.elapsed())
+}
+
+#[tokio::test]
+async fn requests_fall_back_to_postgres_when_redis_goes_down_and_recover() {
+    let proxy = RedisProxy::start("127.0.0.1:0".parse().unwrap()).await;
+    let server = authed(common::setup_cached_test_app_via(&proxy.url()).await).await;
+    let board = create(&server, "/boards", json!({"name": "Before"})).await;
+    let board_id = board["id"].as_str().unwrap();
+    get(&server, "/boards").await; // cached
+
+    let addr = proxy.stop().await;
+
+    // Reads fall back to Postgres, writes still succeed, and nothing stalls.
+    for _ in 0..3 {
+        let (boards, took) = timed_get(&server, "/boards").await;
+        assert_eq!(ids(&boards), [board_id]);
+        assert!(
+            took < MAX_FALLBACK,
+            "GET /boards took {took:?} with Redis down"
+        );
+    }
+    let put = server
+        .put(&format!("/boards/{board_id}"))
+        .json(&json!({"name": "During outage"}));
+    tokio::time::timeout(MAX_FALLBACK, put)
+        .await
+        .expect("PUT stalled with Redis down")
+        .assert_status_ok();
+    let (fetched, _) = timed_get(&server, &format!("/boards/{board_id}")).await;
+    assert_eq!(fetched["name"], "During outage");
+
+    // Redis comes back: the cache reconnects and serves hits again.
+    let _proxy = RedisProxy::start(addr).await;
+    // The DEL during the outage failed, so clear the stale list ourselves; in
+    // production it expires with its TTL.
+    let mut conn = redis::Client::open(common::test_redis_url())
+        .unwrap()
+        .get_connection()
+        .unwrap();
+    redis::cmd("FLUSHDB").query::<()>(&mut conn).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        get(&server, "/boards").await;
+        let cached: Option<String> = redis::cmd("GET")
+            .arg("boards:all")
+            .query(&mut conn)
+            .unwrap();
+        if cached.is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "cache never reconnected");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let (boards, _) = timed_get(&server, "/boards").await;
+    assert_eq!(boards[0]["name"], "During outage");
 }

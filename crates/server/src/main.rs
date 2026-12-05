@@ -24,24 +24,18 @@ async fn main() {
 
     // Connect to Redis (optional — app works without it)
     let redis_cache = match std::env::var("REDIS_URL") {
-        Ok(redis_url) => {
-            match redis::Client::open(redis_url.as_str()) {
-                Ok(client) => match redis::aio::ConnectionManager::new(client).await {
-                    Ok(conn) => {
-                        tracing::info!("Connected to Redis at {redis_url}");
-                        Some(RedisCache::new(conn))
-                    }
-                    Err(e) => {
-                        tracing::warn!("Failed to connect to Redis: {e}. Running without cache.");
-                        None
-                    }
-                },
-                Err(e) => {
-                    tracing::warn!("Invalid REDIS_URL: {e}. Running without cache.");
-                    None
-                }
+        Ok(redis_url) => match RedisCache::connect(&redis_url).await {
+            Ok(cache) => {
+                tracing::info!("Connected to Redis at {redis_url}");
+                Some(cache)
             }
-        }
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to connect to Redis at {redis_url}: {e}. Running without cache."
+                );
+                None
+            }
+        },
         Err(_) => {
             tracing::info!("REDIS_URL not set. Running without cache.");
             None

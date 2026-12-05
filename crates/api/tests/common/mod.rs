@@ -27,29 +27,38 @@ pub async fn setup_test_app() -> Router {
 /// advisory lock taken by `setup_test_db()` also serializes Redis use.
 #[allow(dead_code)]
 pub async fn setup_cached_test_app() -> Router {
+    setup_cached_test_app_via(&test_redis_url()).await
+}
+
+/// `TEST_REDIS_URL`, or the docker compose `redis` service's database 15.
+#[allow(dead_code)]
+pub fn test_redis_url() -> String {
+    std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379/15".to_string())
+}
+
+/// Like `setup_cached_test_app()`, but the app connects to Redis through
+/// `connect_url` (for example a proxy that a test can cut off). The test Redis
+/// database is still flushed first.
+#[allow(dead_code)]
+pub async fn setup_cached_test_app_via(connect_url: &str) -> Router {
     let pool = setup_test_db().await;
 
-    let redis_url =
-        std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379/15".to_string());
-    let client = redis::Client::open(redis_url.as_str()).expect("Invalid TEST_REDIS_URL");
-    let mut conn = redis::aio::ConnectionManager::new(client)
-        .await
+    let mut conn = redis::Client::open(test_redis_url())
+        .and_then(|client| client.get_connection())
         .expect("Failed to connect to test Redis (is `docker compose up -d redis` running?)");
     redis::cmd("FLUSHDB")
-        .query_async::<()>(&mut conn)
-        .await
+        .query::<()>(&mut conn)
         .expect("Failed to flush test Redis");
+
+    let cache = cache::RedisCache::connect(connect_url)
+        .await
+        .expect("Failed to connect to Redis for the test app");
 
     let auth_config = api::AuthConfig {
         jwt_secret: test_jwt_secret(),
         secure_cookies: true,
     };
-    api::build_app(
-        pool,
-        Some(cache::RedisCache::new(conn)),
-        prometheus_handle(),
-        auth_config,
-    )
+    api::build_app(pool, Some(cache), prometheus_handle(), auth_config)
 }
 
 /// The global Prometheus recorder, installed once per test binary and shared by
