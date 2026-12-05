@@ -122,7 +122,7 @@ See `/swagger-ui` for the authoritative, generated spec.
 | **Handlers** | `crates/api/src/handlers/` | Axum handler functions. Extract state (`Arc<Repository>`), path params, and JSON bodies. Map repo results to HTTP responses. Annotate with `#[utoipa::path(...)]` for OpenAPI. |
 | **Routes** | `crates/api/src/routes/` | Build `axum::Router` with route paths, methods, and shared state. Wired into `build_app()` in `crates/api/src/lib.rs`. |
 | **Auth** | `crates/auth/` | `require_auth` middleware verifies the JWT and injects `AuthUser` into request extensions. |
-| **Cache** | `crates/cache/` | `RedisCache` is passed to repositories; cache misses fall back to the DB transparently. |
+| **Cache** | `crates/cache/` | `RedisCache` is passed to repositories; cache misses fall back to the DB transparently. Writes delete stale keys; shared task keys live in `crates/repositories/src/cache_keys.rs` (see `docs/redis-caching.md`). |
 
 ### Adding a New Resource
 
@@ -161,6 +161,7 @@ Defaults (overridable via env):
 - `DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5432/tulsi_test_db`
 - `TEST_DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test`
 - `REDIS_URL` — optional; unset means run without cache
+- `TEST_REDIS_URL` — Redis for the cache tests; defaults to `redis://localhost:6379/15`
 - `JWT_SECRET` — read in `crates/server/src/main.rs`; when unset the server logs a warning and falls back to the public `api::DEV_JWT_SECRET` (`dev-secret-change-me`). Always set it in production.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` — optional; unset disables OTLP export
 - `COOKIE_SECURE` — defaults to `true`; set `false` only for plain-http local clients that won't send `Secure` cookies to localhost
@@ -181,7 +182,8 @@ The server listens on `http://0.0.0.0:8080`. Swagger UI: `http://localhost:8080/
 Integration tests live under `crates/api/tests/` and use the dedicated `db-test` instance on port 5433. The shared helper `crates/api/tests/common/mod.rs` exposes:
 
 - `setup_test_db()` — connects, applies migrations via `sqlx::migrate!`, and truncates all tables before each test. Uses a Postgres advisory lock on a single-connection pool to serialize tests across binaries running in parallel.
-- `setup_test_app()` — returns a `Router` backed by the test pool.
+- `setup_test_app()` — returns a `Router` backed by the test pool, without a cache.
+- `setup_cached_test_app()` — same, plus a real Redis (`TEST_REDIS_URL`, default `redis://localhost:6379/15`, flushed per test). Used by `http_cache_test.rs`.
 - `authed_server()` / `fake_authed_server()` — `TestServer` pre-loaded with an `Authorization: Bearer` header.
 - `auth_token()` / `mint_token()` — JWT helpers.
 

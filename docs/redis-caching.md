@@ -1,70 +1,133 @@
-# Redis Caching (Cache-Aside Pattern)
+# Redis Caching
 
-## Overview
+Repositories cache reads in Redis using the cache-aside pattern. Handlers never
+touch the cache.
 
-Redis caching was added to the Rust backend using the cache-aside pattern:
-- **Reads**: Check Redis first → fall back to Postgres → write result to Redis (60s TTL)
-- **Writes**: Invalidate relevant cache keys (individual entity + list keys)
+- **Reads:** check Redis → on a miss, query Postgres → store the result in Redis
+  as JSON with a 60-second TTL. `find_by_id`-style reads cache only found
+  records; "not found" is never cached.
+- **Writes:** run the SQL, then delete every key that may now hold a stale copy.
+  The new value is not written to the cache; the next read refills it.
 
-Redis is optional — if `REDIS_URL` is not set or Redis is unreachable, the app runs without caching. All Redis failures are logged as warnings and silently ignored (graceful degradation).
+Redis is optional. If `REDIS_URL` is unset, invalid or unreachable at startup,
+the server logs it and runs without a cache. Redis errors at runtime are logged
+as warnings and treated as cache misses, so a request never fails because of
+Redis.
 
-## Changes
+## Where the code lives
 
-### New file: `src/cache.rs`
+| Piece | Location |
+|---|---|
+| Connecting (from `REDIS_URL`) | `crates/server/src/main.rs` |
+| `RedisCache` (`get`, `set`, `delete`) | `crates/cache/src/lib.rs` |
+| Passing `Option<RedisCache>` to every repository | `build_app()` in `crates/api/src/lib.rs` |
+| Shared task keys (`TaskPlacement`, `task_keys`) | `crates/repositories/src/cache_keys.rs` |
+| Reads and invalidation | each `crates/repositories/src/*_repository.rs` |
 
-`RedisCache` wrapper around `redis::aio::ConnectionManager` with generic methods:
-- `get<T>(key)` — deserialize cached JSON, return `None` on miss or error
-- `set<T>(key, value)` — serialize to JSON and store with 60s TTL
-- `delete(keys)` — remove one or more keys
+`RedisCache` wraps a `redis::aio::ConnectionManager`, which reconnects on its
+own and is cheap to clone. `delete` sends all keys in a single `DEL`.
 
-### `Cargo.toml`
+## Keys
 
-Added `redis` 0.27 with `tokio-comp` and `connection-manager` features.
+| Key | Holds | Read by |
+|---|---|---|
+| `boards:all` / `board:{id}` | All boards / one board | `BoardRepository` |
+| `board:{id}:columns` | A board's columns | `ColumnRepository::find_by_board_id` |
+| `column:{id}` | One column | `ColumnRepository::find_by_id` |
+| `column:{id}:tasks` | Tasks in a column | `ColumnRepository::find_tasks` |
+| `projects:all` / `project:{id}` | All projects / one project | `ProjectRepository` |
+| `project:{id}:tasks` | A project's tasks | `ProjectRepository::find_tasks` |
+| `tasks:all` / `task:{id}` | All tasks / one task | `TaskRepository` |
+| `users:all` / `user:{id}` | All users / one user | `UserRepository` |
+| `user:{id}:tasks` | Tasks assigned to a user | `UserRepository::find_tasks` |
+| `labels:all` / `label:{id}` | All labels / one label | `LabelRepository` |
+| `saved_views:owner:{id}` / `saved_view:{id}` | A user's saved views / one saved view | `SavedViewRepository` (a cached saved view is returned only if its `owner_id` matches the caller) |
 
-### `main.rs`
+Not cached: auth lookups (`find_by_email`, refresh tokens), task history, a
+task's labels, and running a saved view (`GET /saved-views/{id}/tasks`).
 
-Connects to Redis via the `REDIS_URL` environment variable. If the var is missing or connection fails, the app runs without cache.
+## Invalidation rules
 
-### `lib.rs`
+The hard part is that a **task is copied into several keys**: `task:{id}`,
+`tasks:all`, and the lists for its column, project and assignee. Every write
+that changes a task, whatever field, must delete all of them, **for both the
+old and the new placement** (moving a task from column A to B changes both
+column lists). `TaskPlacement::keys()` returns that set for one task, and
+`task_keys()` merges and dedups it for many.
 
-`build_app()` now accepts `Option<RedisCache>` and passes it to all repositories.
+| Write | Deletes |
+|---|---|
+| Task create | the new task's keys |
+| Task update, move | the keys of the task's old *and* new placement. The old placement comes from a `WITH old AS (… FOR UPDATE)` CTE in the same `UPDATE` statement, so it can't race with another write |
+| Task delete | the task's keys |
+| Column create / update | `board:{id}:columns` (+ `column:{id}` on update) |
+| Column delete | `column:{id}`, `column:{id}:tasks`, `board:{id}:columns`, and the keys of every task in it (their `column_id` becomes `NULL`) |
+| Board update | `board:{id}`, `boards:all` |
+| Board delete | the board's keys, every one of its columns' keys, and the keys of every task in those columns (columns cascade, then tasks get `column_id = NULL`) |
+| Project update | `project:{id}`, `projects:all` |
+| Project delete | `project:{id}`, `projects:all`, `project:{id}:tasks`, and the keys of every task in it (`project_id` becomes `NULL`) |
+| User create / update | `users:all` (+ `user:{id}` on update) |
+| User delete | `user:{id}`, `users:all`, `user:{id}:tasks`, the keys of every task they wrote or are assigned to (`author` / `assigned_to` become `NULL`), and their saved views (cascade) |
+| Label, saved view writes | their own single key and list key |
 
-### All 5 repositories
+Deleting a board, column, project or user changes tasks through
+`ON DELETE SET NULL`, which Postgres does without telling us which rows it
+touched. So those `delete` methods run in a transaction: lock the parent row
+(`SELECT … FOR UPDATE`, which blocks new tasks from referencing it), select
+the affected tasks' placements, delete, commit, then invalidate.
 
-Each repository now takes `Option<RedisCache>` as a second constructor argument:
+Label attach/detach needs no invalidation: `Task` doesn't include its labels,
+and a task's labels aren't cached.
 
-- **Reads** (`find_all`, `find_by_id`, `find_tasks`, `find_projects`, `find_by_board_id`): Check Redis first → fall back to Postgres → write result to Redis
-- **Writes** (`create`, `update`, `delete`, `move_task`): Invalidate relevant cache keys
+### When you add a cached read or a write
 
-#### Cache key scheme
+- New cached list containing tasks: add its key to `TaskPlacement::keys()`, or
+  every task write will leave it stale.
+- New write to `tasks`: delete `task_keys()` of the old and new placement.
+- New foreign key to a cached table with `ON DELETE SET NULL` / `CASCADE`: the
+  parent's `delete` must collect and evict the children's keys.
+- Add a case to `crates/api/tests/http_cache_test.rs`.
 
-| Key pattern                      | Data                          |
-|----------------------------------|-------------------------------|
-| `task:{id}`                      | Single task                   |
-| `tasks:all`                      | All tasks list                |
-| `board:{id}`                     | Single board                  |
-| `boards:all`                     | All boards list               |
-| `board:{id}:projects`            | Board's projects              |
-| `board:{id}:columns`             | Board's columns               |
-| `project:{id}`                   | Single project                |
-| `projects:all`                   | All projects list             |
-| `project:{id}:tasks`             | Project's tasks               |
-| `user:{id}`                      | Single user                   |
-| `users:all`                      | All users list                |
-| `user:{id}:tasks`                | User's assigned tasks         |
-| `column:{id}`                    | Single column                 |
-| `column:{id}:tasks`              | Column's tasks                |
+## Known limitation: stale refill race
 
-### `docker-compose.yml`
+A read that misses can query Postgres, then lose the CPU while a write commits
+and deletes the key, and then `SET` its now-old result. That stale value lives
+until the TTL expires (60 s). This is inherent to cache-aside with delete-on-write
+and is what the short TTL bounds. See `docs/improvements.md`.
 
-Added `redis:7-alpine` service on port 6379 with a persistent volume. The app container has `REDIS_URL=redis://redis:6379` set.
+## Metrics
 
-### Tests
+`RedisCache::get` increments `cache_lookups_total{key, result}` where `key` is
+the key pattern with ids replaced by `{id}` (e.g. `column:{id}:tasks`) and
+`result` is `hit`, `miss` or `error`. Hit rate per key:
 
-All tests pass `None` for the cache parameter — they hit Postgres directly without Redis.
+```promql
+sum by (key) (rate(cache_lookups_total{result="hit"}[5m]))
+  / sum by (key) (rate(cache_lookups_total[5m]))
+```
 
-## Usage
+## Tests
 
-- **K8s**: Set `REDIS_URL=redis://redis-service:6379` as an env var on the backend deployment (if in the `homelab` namespace), or `redis://redis-service.homelab.svc.cluster.local:6379` for cross-namespace access
-- **Local with docker-compose**: Already configured, just `docker compose up`
-- **Local without Redis**: Don't set `REDIS_URL` — the app works exactly as before
+Most tests use `setup_test_app()`, which runs with `cache = None`. The cache
+paths are covered by `crates/api/tests/http_cache_test.rs`, built with
+`common::setup_cached_test_app()`: it connects to `TEST_REDIS_URL` (default
+`redis://localhost:6379/15`, database 15 so the dev cache in database 0 is left
+alone) and runs `FLUSHDB` before each test. The test DB advisory lock also
+serializes Redis use. These tests **need Redis running**
+(`docker compose up -d redis`) and fail otherwise.
+
+Each test warms the cached reads, makes one write, then checks that the next
+reads see it.
+
+## Running it
+
+- **Local with docker compose:** `docker compose up -d redis` and set
+  `REDIS_URL=redis://localhost:6379` (the `app` container and dev container
+  already set it).
+- **Without Redis:** leave `REDIS_URL` unset; the app behaves the same, minus
+  the cache.
+- **Kubernetes:** set `REDIS_URL=redis://redis-service:6379` on the backend
+  deployment (same `homelab` namespace), or
+  `redis://redis-service.homelab.svc.cluster.local:6379` from another namespace.
+- **Inspecting:** `docker compose exec redis redis-cli KEYS '*'`, `TTL <key>`,
+  `GET <key>`.

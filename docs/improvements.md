@@ -49,3 +49,13 @@ Known weaknesses we've chosen not to fix yet. Each entry says what's wrong, why 
 **Fix:** Set `opentelemetry_sdk::propagation::TraceContextPropagator` as the global propagator in `init_observability()`. Give `TraceLayer` a `make_span_with` that extracts the context from the request headers and calls `span.set_parent(...)` (from `tracing_opentelemetry::OpenTelemetrySpanExt`). Add `#[tracing::instrument(skip(self))]` to repository methods so each query gets a child span.
 
 **Context:** Noted when RED metrics and graceful telemetry shutdown were added.
+
+## A cache read can refill a stale value
+
+**Problem:** Cache-aside with delete-on-write has a race. A read misses, queries Postgres, and before it calls `SET`, a write commits and deletes the key. The read then stores the old value, which is served until the 60-second TTL expires.
+
+**Why it matters:** Rare (the read must stall between its query and its `SET` while a write lands), but when it happens a user sees an old version of a task or list for up to a minute, and a refresh doesn't fix it.
+
+**Fix:** Options, cheapest first: lower the TTL for task lists; delete the keys a second time shortly after the write ("delayed double delete", e.g. a `tokio::spawn` with a 500 ms sleep); or version keys (a per-resource generation counter in Redis, bumped on write, included in the key) so stale refills land under a key nobody reads anymore.
+
+**Context:** Noted when cache invalidation for task writes and parent deletes was fixed and covered by `http_cache_test.rs` (see `docs/redis-caching.md`).

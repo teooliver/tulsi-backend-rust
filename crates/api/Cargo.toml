@@ -27,6 +27,7 @@ metrics-exporter-prometheus = { workspace = true }
 
 [dev-dependencies]
 axum-test = { workspace = true }
+redis = { workspace = true }
 
 [lints]
 workspace = true

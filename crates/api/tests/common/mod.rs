@@ -21,6 +21,37 @@ pub async fn setup_test_app() -> Router {
     api::build_app(pool, None, prometheus_handle, auth_config)
 }
 
+/// Like `setup_test_app()`, but backed by a real Redis so the cache paths run.
+/// Uses database 15 of `TEST_REDIS_URL` (default `redis://localhost:6379/15`,
+/// the docker compose `redis` service), flushed before each test. The test DB
+/// advisory lock taken by `setup_test_db()` also serializes Redis use.
+#[allow(dead_code)]
+pub async fn setup_cached_test_app() -> Router {
+    let pool = setup_test_db().await;
+
+    let redis_url =
+        std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379/15".to_string());
+    let client = redis::Client::open(redis_url.as_str()).expect("Invalid TEST_REDIS_URL");
+    let mut conn = redis::aio::ConnectionManager::new(client)
+        .await
+        .expect("Failed to connect to test Redis (is `docker compose up -d redis` running?)");
+    redis::cmd("FLUSHDB")
+        .query_async::<()>(&mut conn)
+        .await
+        .expect("Failed to flush test Redis");
+
+    let auth_config = api::AuthConfig {
+        jwt_secret: test_jwt_secret(),
+        secure_cookies: true,
+    };
+    api::build_app(
+        pool,
+        Some(cache::RedisCache::new(conn)),
+        prometheus_handle(),
+        auth_config,
+    )
+}
+
 /// The global Prometheus recorder, installed once per test binary and shared by
 /// every test app, so `/metrics` shows what the `metrics` macros recorded.
 /// Counters accumulate across the tests in a binary.

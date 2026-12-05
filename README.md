@@ -134,7 +134,7 @@ curl -X POST http://localhost:8080/projects \
 cargo test --workspace
 ```
 
-The integration tests live in `crates/api/tests/` and use the `db-test` instance on port 5433. See `docs/test-database.md` for why tests need a separate DB and how they serialize against each other.
+The integration tests live in `crates/api/tests/` and use the `db-test` instance on port 5433. The cache tests (`http_cache_test.rs`) also need Redis on 6379 (`TEST_REDIS_URL`, see `docs/redis-caching.md`). See `docs/test-database.md` for why tests need a separate DB and how they serialize against each other.
 
 ## Workspace layout
 

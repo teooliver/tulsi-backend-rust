@@ -65,6 +65,7 @@ dependencies = [
  "metrics-exporter-prometheus",
  "models",
  "observability",
+ "redis",
  "repositories",
  "serde_json",
  "sqlx",
@@ -437,10 +438,12 @@ checksum = "6bd91ee7b2422bcb158d90ef4d14f75ef67f340943fc4149891dcce8f8b972a3"
 name = "cache"
 version = "0.1.0"
 dependencies = [
+ "metrics",
  "redis",
  "serde",
  "serde_json",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

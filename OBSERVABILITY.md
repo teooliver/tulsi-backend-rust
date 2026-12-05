@@ -16,6 +16,9 @@ Structured logs, distributed traces and Prometheus metrics for the Tulsi Rust ba
 |---|---|---|
 | `http_requests_total` | counter | `method`, `route`, `status` |
 | `http_request_duration_seconds` | histogram (buckets 5 ms … 10 s) | `method`, `route`, `status` |
+| `cache_lookups_total` | counter | `key` (key pattern, ids replaced by `{id}`), `result` (`hit` / `miss` / `error`) |
+
+`cache_lookups_total` is recorded by `RedisCache::get` (`crates/cache/src/lib.rs`), so it only appears when Redis is configured. See `docs/redis-caching.md` for a hit-rate query.
 
 `route` is the route template (`/tasks/{id}`), never the raw path, so IDs don't create new series. Requests that match no route get `route="unmatched"`. Requests rejected by `require_auth` are still recorded under their route, with `status="401"`.
 
