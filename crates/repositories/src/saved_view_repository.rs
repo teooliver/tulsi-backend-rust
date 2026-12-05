@@ -6,6 +6,8 @@ use cache::RedisCache;
 use models::saved_view::{CreateSavedView, SavedView, UpdateSavedView};
 use models::task::Task;
 
+use crate::cache_keys as keys;
+
 pub struct SavedViewRepository {
     pool: PgPool,
     cache: Option<RedisCache>,
@@ -17,7 +19,7 @@ impl SavedViewRepository {
     }
 
     pub async fn find_all_by_owner(&self, owner_id: Uuid) -> Result<Vec<SavedView>, sqlx::Error> {
-        let key = format!("saved_views:owner:{owner_id}");
+        let key = keys::owner_saved_views(owner_id);
 
         if let Some(cache) = &self.cache {
             if let Some(saved_views) = cache.get::<Vec<SavedView>>(&key).await {
@@ -44,7 +46,7 @@ impl SavedViewRepository {
         id: Uuid,
         owner_id: Uuid,
     ) -> Result<Option<SavedView>, sqlx::Error> {
-        let key = format!("saved_view:{id}");
+        let key = keys::saved_view(id);
 
         if let Some(cache) = &self.cache {
             if let Some(saved_view) = cache.get::<SavedView>(&key).await {
@@ -83,7 +85,7 @@ impl SavedViewRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            cache.delete(&[&format!("saved_views:owner:{owner_id}")]).await;
+            cache.delete(&[&keys::owner_saved_views(owner_id)]).await;
         }
 
         Ok(saved_view)
@@ -116,8 +118,8 @@ impl SavedViewRepository {
         if let Some(cache) = &self.cache {
             cache
                 .delete(&[
-                    &format!("saved_view:{id}"),
-                    &format!("saved_views:owner:{owner_id}"),
+                    &keys::saved_view(id),
+                    &keys::owner_saved_views(owner_id),
                 ])
                 .await;
         }
@@ -135,8 +137,8 @@ impl SavedViewRepository {
         if let Some(cache) = &self.cache {
             cache
                 .delete(&[
-                    &format!("saved_view:{id}"),
-                    &format!("saved_views:owner:{owner_id}"),
+                    &keys::saved_view(id),
+                    &keys::owner_saved_views(owner_id),
                 ])
                 .await;
         }

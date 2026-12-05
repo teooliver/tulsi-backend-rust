@@ -4,7 +4,7 @@ use uuid::Uuid;
 use cache::RedisCache;
 use models::board::{Board, CreateBoard, UpdateBoard};
 
-use crate::cache_keys::{TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
 
 pub struct BoardRepository {
     pool: PgPool,
@@ -18,7 +18,7 @@ impl BoardRepository {
 
     pub async fn find_all(&self) -> Result<Vec<Board>, sqlx::Error> {
         if let Some(cache) = &self.cache {
-            if let Some(boards) = cache.get::<Vec<Board>>("boards:all").await {
+            if let Some(boards) = cache.get::<Vec<Board>>(keys::BOARDS_ALL).await {
                 return Ok(boards);
             }
         }
@@ -29,14 +29,14 @@ impl BoardRepository {
                 .await?;
 
         if let Some(cache) = &self.cache {
-            cache.set("boards:all", &boards).await;
+            cache.set(keys::BOARDS_ALL, &boards).await;
         }
 
         Ok(boards)
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Board>, sqlx::Error> {
-        let key = format!("board:{id}");
+        let key = keys::board(id);
 
         if let Some(cache) = &self.cache {
             if let Some(board) = cache.get::<Board>(&key).await {
@@ -66,7 +66,7 @@ impl BoardRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            cache.delete(&["boards:all"]).await;
+            cache.delete(&[keys::BOARDS_ALL]).await;
         }
 
         Ok(board)
@@ -92,8 +92,8 @@ impl BoardRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            let key = format!("board:{id}");
-            cache.delete(&[&key, "boards:all"]).await;
+            let key = keys::board(id);
+            cache.delete(&[&key, keys::BOARDS_ALL]).await;
         }
 
         Ok(board)
@@ -136,15 +136,15 @@ impl BoardRepository {
         tx.commit().await?;
 
         if let Some(cache) = &self.cache {
-            let mut keys = task_keys(&tasks);
-            keys.push(format!("board:{id}"));
-            keys.push("boards:all".to_string());
-            keys.push(format!("board:{id}:columns"));
-            for column_id in &column_ids {
-                keys.push(format!("column:{column_id}"));
-                keys.push(format!("column:{column_id}:tasks"));
+            let mut stale_keys = task_keys(&tasks);
+            stale_keys.push(keys::board(id));
+            stale_keys.push(keys::BOARDS_ALL.to_string());
+            stale_keys.push(keys::board_columns(id));
+            for &column_id in &column_ids {
+                stale_keys.push(keys::column(column_id));
+                stale_keys.push(keys::column_tasks(column_id));
             }
-            cache.delete(&keys).await;
+            cache.delete(&stale_keys).await;
         }
 
         Ok(true)

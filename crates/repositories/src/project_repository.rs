@@ -5,7 +5,7 @@ use cache::RedisCache;
 use models::project::{CreateProject, Project, UpdateProject};
 use models::task::Task;
 
-use crate::cache_keys::{TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
 
 pub struct ProjectRepository {
     pool: PgPool,
@@ -19,7 +19,7 @@ impl ProjectRepository {
 
     pub async fn find_all(&self) -> Result<Vec<Project>, sqlx::Error> {
         if let Some(cache) = &self.cache {
-            if let Some(projects) = cache.get::<Vec<Project>>("projects:all").await {
+            if let Some(projects) = cache.get::<Vec<Project>>(keys::PROJECTS_ALL).await {
                 return Ok(projects);
             }
         }
@@ -30,14 +30,14 @@ impl ProjectRepository {
                 .await?;
 
         if let Some(cache) = &self.cache {
-            cache.set("projects:all", &projects).await;
+            cache.set(keys::PROJECTS_ALL, &projects).await;
         }
 
         Ok(projects)
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Project>, sqlx::Error> {
-        let key = format!("project:{id}");
+        let key = keys::project(id);
 
         if let Some(cache) = &self.cache {
             if let Some(project) = cache.get::<Project>(&key).await {
@@ -67,7 +67,7 @@ impl ProjectRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            cache.delete(&["projects:all"]).await;
+            cache.delete(&[keys::PROJECTS_ALL]).await;
         }
 
         Ok(project)
@@ -93,8 +93,8 @@ impl ProjectRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            let key = format!("project:{id}");
-            cache.delete(&[&key, "projects:all"]).await;
+            let key = keys::project(id);
+            cache.delete(&[&key, keys::PROJECTS_ALL]).await;
         }
 
         Ok(project)
@@ -129,18 +129,18 @@ impl ProjectRepository {
         tx.commit().await?;
 
         if let Some(cache) = &self.cache {
-            let mut keys = task_keys(&tasks);
-            keys.push(format!("project:{id}"));
-            keys.push("projects:all".to_string());
-            keys.push(format!("project:{id}:tasks"));
-            cache.delete(&keys).await;
+            let mut stale_keys = task_keys(&tasks);
+            stale_keys.push(keys::project(id));
+            stale_keys.push(keys::PROJECTS_ALL.to_string());
+            stale_keys.push(keys::project_tasks(id));
+            cache.delete(&stale_keys).await;
         }
 
         Ok(true)
     }
 
     pub async fn find_tasks(&self, project_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {
-        let key = format!("project:{project_id}:tasks");
+        let key = keys::project_tasks(project_id);
 
         if let Some(cache) = &self.cache {
             if let Some(tasks) = cache.get::<Vec<Task>>(&key).await {

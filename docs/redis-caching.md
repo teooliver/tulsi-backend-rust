@@ -21,13 +21,19 @@ Redis.
 | Connecting (from `REDIS_URL`) | `crates/server/src/main.rs` |
 | `RedisCache` (`get`, `set`, `delete`) | `crates/cache/src/lib.rs` |
 | Passing `Option<RedisCache>` to every repository | `build_app()` in `crates/api/src/lib.rs` |
-| Shared task keys (`TaskPlacement`, `task_keys`) | `crates/repositories/src/cache_keys.rs` |
+| Every key (`keys::task(id)`, `keys::TASKS_ALL`, …) and the shared task keys (`TaskPlacement`, `task_keys`) | `crates/repositories/src/cache_keys.rs` |
 | Reads and invalidation | each `crates/repositories/src/*_repository.rs` |
 
 `RedisCache` wraps a `redis::aio::ConnectionManager`, which reconnects on its
 own and is cheap to clone. `delete` sends all keys in a single `DEL`.
 
 ## Keys
+
+Repositories never build key strings: they call the functions in
+`cache_keys.rs` (imported as `keys`), so a read and the writes that invalidate
+it always agree on the key. Why we invalidate by explicit key lists rather than
+tags or versioned keys is recorded in
+`docs/adr/0002-explicit-cache-invalidation.md`.
 
 | Key | Holds | Read by |
 |---|---|---|
@@ -81,6 +87,8 @@ and a task's labels aren't cached.
 
 ### When you add a cached read or a write
 
+- New key: add a function (or constant) for it to `cache_keys.rs`; don't
+  `format!` keys in a repository.
 - New cached list containing tasks: add its key to `TaskPlacement::keys()`, or
   every task write will leave it stale.
 - New write to `tasks`: delete `task_keys()` of the old and new placement.

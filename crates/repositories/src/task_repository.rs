@@ -4,7 +4,7 @@ use uuid::Uuid;
 use cache::RedisCache;
 use models::task::{CreateTask, Task, UpdateTask};
 
-use crate::cache_keys::{TaskPlacement, task_keys};
+use crate::cache_keys::{self as keys, TaskPlacement, task_keys};
 
 pub struct TaskRepository {
     pool: PgPool,
@@ -18,7 +18,7 @@ impl TaskRepository {
 
     pub async fn find_all(&self) -> Result<Vec<Task>, sqlx::Error> {
         if let Some(cache) = &self.cache {
-            if let Some(tasks) = cache.get::<Vec<Task>>("tasks:all").await {
+            if let Some(tasks) = cache.get::<Vec<Task>>(keys::TASKS_ALL).await {
                 return Ok(tasks);
             }
         }
@@ -29,14 +29,14 @@ impl TaskRepository {
                 .await?;
 
         if let Some(cache) = &self.cache {
-            cache.set("tasks:all", &tasks).await;
+            cache.set(keys::TASKS_ALL, &tasks).await;
         }
 
         Ok(tasks)
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Task>, sqlx::Error> {
-        let key = format!("task:{id}");
+        let key = keys::task(id);
 
         if let Some(cache) = &self.cache {
             if let Some(task) = cache.get::<Task>(&key).await {

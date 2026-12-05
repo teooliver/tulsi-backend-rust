@@ -5,7 +5,7 @@ use cache::RedisCache;
 use models::column::{Column, CreateColumn, UpdateColumn};
 use models::task::Task;
 
-use crate::cache_keys::{TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
 
 pub struct ColumnRepository {
     pool: PgPool,
@@ -18,7 +18,7 @@ impl ColumnRepository {
     }
 
     pub async fn find_by_board_id(&self, board_id: Uuid) -> Result<Vec<Column>, sqlx::Error> {
-        let key = format!("board:{board_id}:columns");
+        let key = keys::board_columns(board_id);
 
         if let Some(cache) = &self.cache {
             if let Some(columns) = cache.get::<Vec<Column>>(&key).await {
@@ -41,7 +41,7 @@ impl ColumnRepository {
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Column>, sqlx::Error> {
-        let key = format!("column:{id}");
+        let key = keys::column(id);
 
         if let Some(cache) = &self.cache {
             if let Some(column) = cache.get::<Column>(&key).await {
@@ -76,7 +76,7 @@ impl ColumnRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            let board_key = format!("board:{board_id}:columns");
+            let board_key = keys::board_columns(board_id);
             cache.delete(&[&board_key]).await;
         }
 
@@ -103,11 +103,11 @@ impl ColumnRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            let key = format!("column:{id}");
+            let key = keys::column(id);
             // Also invalidate board columns list if we have the column data
             let mut keys_to_delete = vec![key.clone()];
             if let Some(ref col) = column {
-                keys_to_delete.push(format!("board:{}:columns", col.board_id));
+                keys_to_delete.push(keys::board_columns(col.board_id));
             }
             let key_refs: Vec<&str> = keys_to_delete.iter().map(|s| s.as_str()).collect();
             cache.delete(&key_refs).await;
@@ -146,18 +146,18 @@ impl ColumnRepository {
         tx.commit().await?;
 
         if let Some(cache) = &self.cache {
-            let mut keys = task_keys(&tasks);
-            keys.push(format!("column:{id}"));
-            keys.push(format!("column:{id}:tasks"));
-            keys.push(format!("board:{}:columns", column.board_id));
-            cache.delete(&keys).await;
+            let mut stale_keys = task_keys(&tasks);
+            stale_keys.push(keys::column(id));
+            stale_keys.push(keys::column_tasks(id));
+            stale_keys.push(keys::board_columns(column.board_id));
+            cache.delete(&stale_keys).await;
         }
 
         Ok(true)
     }
 
     pub async fn find_tasks(&self, column_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {
-        let key = format!("column:{column_id}:tasks");
+        let key = keys::column_tasks(column_id);
 
         if let Some(cache) = &self.cache {
             if let Some(tasks) = cache.get::<Vec<Task>>(&key).await {
