@@ -4,6 +4,8 @@ use uuid::Uuid;
 use cache::RedisCache;
 use models::label::{CreateLabel, Label, UpdateLabel};
 
+use crate::cache_keys as keys;
+
 pub struct LabelRepository {
     pool: PgPool,
     cache: Option<RedisCache>,
@@ -15,7 +17,7 @@ impl LabelRepository {
     }
 
     pub async fn find_all(&self) -> Result<Vec<Label>, sqlx::Error> {
-        let key = "labels:all";
+        let key = keys::LABELS_ALL;
 
         if let Some(cache) = &self.cache {
             if let Some(labels) = cache.get::<Vec<Label>>(key).await {
@@ -36,7 +38,7 @@ impl LabelRepository {
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Label>, sqlx::Error> {
-        let key = format!("label:{id}");
+        let key = keys::label(id);
 
         if let Some(cache) = &self.cache {
             if let Some(label) = cache.get::<Label>(&key).await {
@@ -66,7 +68,7 @@ impl LabelRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            cache.delete(&["labels:all"]).await;
+            cache.delete(&[keys::LABELS_ALL]).await;
         }
 
         Ok(label)
@@ -93,7 +95,7 @@ impl LabelRepository {
 
         if let Some(cache) = &self.cache {
             cache
-                .delete(&[&format!("label:{id}"), "labels:all"])
+                .delete(&[&keys::label(id), keys::LABELS_ALL])
                 .await;
         }
 
@@ -108,7 +110,7 @@ impl LabelRepository {
 
         if let Some(cache) = &self.cache {
             cache
-                .delete(&[&format!("label:{id}"), "labels:all"])
+                .delete(&[&keys::label(id), keys::LABELS_ALL])
                 .await;
         }
 

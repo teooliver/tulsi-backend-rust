@@ -5,6 +5,8 @@ use cache::RedisCache;
 use models::task::Task;
 use models::user::{UpdateUser, User};
 
+use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+
 pub struct UserRepository {
     pool: PgPool,
     cache: Option<RedisCache>,
@@ -17,7 +19,7 @@ impl UserRepository {
 
     pub async fn find_all(&self) -> Result<Vec<User>, sqlx::Error> {
         if let Some(cache) = &self.cache {
-            if let Some(users) = cache.get::<Vec<User>>("users:all").await {
+            if let Some(users) = cache.get::<Vec<User>>(keys::USERS_ALL).await {
                 return Ok(users);
             }
         }
@@ -28,14 +30,14 @@ impl UserRepository {
                 .await?;
 
         if let Some(cache) = &self.cache {
-            cache.set("users:all", &users).await;
+            cache.set(keys::USERS_ALL, &users).await;
         }
 
         Ok(users)
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, sqlx::Error> {
-        let key = format!("user:{id}");
+        let key = keys::user(id);
 
         if let Some(cache) = &self.cache {
             if let Some(user) = cache.get::<User>(&key).await {
@@ -78,7 +80,7 @@ impl UserRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            cache.delete(&["users:all"]).await;
+            cache.delete(&[keys::USERS_ALL]).await;
         }
 
         Ok(user)
@@ -104,30 +106,64 @@ impl UserRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            let key = format!("user:{id}");
-            cache.delete(&[&key, "users:all"]).await;
+            let key = keys::user(id);
+            cache.delete(&[&key, keys::USERS_ALL]).await;
         }
 
         Ok(user)
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query("DELETE FROM users WHERE id = $1")
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+        let mut tx = self.pool.begin().await?;
 
-        if let Some(cache) = &self.cache {
-            let key = format!("user:{id}");
-            let tasks_key = format!("user:{id}:tasks");
-            cache.delete(&[&key, "users:all", &tasks_key]).await;
+        // Tasks they wrote or are assigned to get `author` / `assigned_to` set
+        // to NULL, and their saved views are deleted (cascade). Lock the user
+        // so nothing new references them meanwhile, and collect cache keys.
+        let user_exists: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if user_exists.is_none() {
+            return Ok(false);
         }
 
-        Ok(result.rows_affected() > 0)
+        let tasks = sqlx::query_as::<_, TaskPlacement>(&format!(
+            "SELECT {TASK_PLACEMENT_COLUMNS} FROM tasks
+             WHERE (author = $1 OR assigned_to = $1) AND deleted_at IS NULL"
+        ))
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let saved_view_ids: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM saved_views WHERE owner_id = $1")
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+
+        if let Some(cache) = &self.cache {
+            let mut stale_keys = task_keys(&tasks);
+            stale_keys.push(keys::user(id));
+            stale_keys.push(keys::USERS_ALL.to_string());
+            stale_keys.push(keys::user_tasks(id));
+            stale_keys.push(keys::owner_saved_views(id));
+            stale_keys.extend(saved_view_ids.iter().map(|v| keys::saved_view(*v)));
+            cache.delete(&stale_keys).await;
+        }
+
+        Ok(true)
     }
 
     pub async fn find_tasks(&self, user_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {
-        let key = format!("user:{user_id}:tasks");
+        let key = keys::user_tasks(user_id);
 
         if let Some(cache) = &self.cache {
             if let Some(tasks) = cache.get::<Vec<Task>>(&key).await {

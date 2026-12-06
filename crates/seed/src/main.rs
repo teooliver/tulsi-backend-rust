@@ -1,3 +1,7 @@
+use argon2::{
+    Argon2,
+    password_hash::{PasswordHasher, SaltString, rand_core::OsRng},
+};
 use fake::faker::company::en::{BsAdj, BsNoun, CatchPhrase, CompanyName};
 use fake::faker::lorem::en::{Paragraph, Sentence};
 use fake::Fake;
@@ -5,19 +9,32 @@ use rand::prelude::IndexedRandom;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
+const SEED_EMAIL: &str = "seed@example.com";
+const SEED_PASSWORD: &str = "password123";
+
 // The seed user is the Author of every seeded task. Reused across runs because
-// emails are unique. It has no password, so it can't log in.
+// emails are unique. Its password is reset on every run so you can always log
+// in as it.
 async fn create_seed_user(pool: &sqlx::PgPool) -> Uuid {
+    let salt = SaltString::generate(&mut OsRng);
+    let password_hash = Argon2::default()
+        .hash_password(SEED_PASSWORD.as_bytes(), &salt)
+        .expect("Failed to hash seed password")
+        .to_string();
+
     let row: (Uuid,) = sqlx::query_as(
-        "INSERT INTO users (name, email) VALUES ('Seed User', 'seed@example.com')
-         ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name
+        "INSERT INTO users (name, email, password_hash) VALUES ('Seed User', $1, $2)
+         ON CONFLICT (email) DO UPDATE
+             SET name = EXCLUDED.name, password_hash = EXCLUDED.password_hash
          RETURNING id",
     )
+    .bind(SEED_EMAIL)
+    .bind(&password_hash)
     .fetch_one(pool)
     .await
     .expect("Failed to create seed user");
 
-    println!("Using seed user: seed@example.com ({})", row.0);
+    println!("Using seed user: {SEED_EMAIL} ({})", row.0);
     row.0
 }
 
@@ -165,4 +182,5 @@ async fn main() {
     println!("  Columns:  8 (4 per board)");
     println!("  Projects: 6 (4 + 2)");
     println!("  Tasks:    60 (10 per project)");
+    println!("\nLog in with: {SEED_EMAIL} / {SEED_PASSWORD}");
 }

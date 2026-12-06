@@ -12,13 +12,13 @@ The canonical project conventions (architecture, entities, endpoints, layer rule
 docker compose up -d db db-test redis      # deps only (dev DB 5432, test DB 5433, Redis 6379)
 cargo run -p server                        # API on :8080, migrations run on startup
 PORT=9090 cargo run -p server              # alternate port
-cargo run -p seed                          # populate dev DB with fake data
+cargo run -p seed                          # populate dev DB with fake data; log in as seed@example.com / password123
 
 cargo build --workspace
 cargo clippy --workspace --all-targets     # lints configured in [workspace.lints]
 cargo fmt --all
 
-cargo test --workspace                     # needs db-test running on 5433
+cargo test --workspace                     # needs db-test on 5433 and redis on 6379
 cargo test -p api --test http_task_test                    # one test file (each tests/*.rs is its own binary)
 cargo test -p api --test http_task_test create_task        # single test by name filter
 ```
@@ -28,9 +28,10 @@ cargo test -p api --test http_task_test create_task        # single test by name
 - `default-members = ["crates/server"]` in the root `Cargo.toml`: a bare `cargo test` / `cargo build` only covers the `server` crate. Use `--workspace` or `-p api` to run the integration tests.
 - Integration tests are fully serialized via a Postgres advisory lock in `crates/api/tests/common/mod.rs` and wipe the DB with a `TRUNCATE` before each test. When adding a new table that isn't reachable via `CASCADE` from the listed tables, add it to that `TRUNCATE` statement. Background in `docs/test-database.md`.
 - Tasks are never physically deleted: `DELETE /tasks/{id}` sets `deleted_at`. Any new query reading or updating `tasks` must add `deleted_at IS NULL` (see `docs/adr/0001-deleted-tasks-are-kept.md`).
-- `setup_test_app()` builds the app with `cache = None`, so Redis caching paths and cache-key invalidation in repositories are **not** exercised by the test suite. When changing a repository write method, manually check that every affected cache key (e.g. `boards:all`, per-id keys, and related list keys like a board's projects) is deleted. See `docs/redis-caching.md`.
+- `setup_test_app()` builds the app with `cache = None`; only `http_cache_test.rs` (via `setup_cached_test_app()`) runs against Redis, so `cargo test --workspace` needs the `redis` service up too (without it those tests fail fast; everything else passes). A task is copied into several cache keys (`task:{id}`, `tasks:all`, its column/project/assignee lists): any write that changes a task — including a parent delete that nulls its FK — must delete `task_keys()` for both the old and new placement. Build every key with the `keys::` functions in `crates/repositories/src/cache_keys.rs`, never inline `format!` (ADR 0002). Add a case to `http_cache_test.rs` when you add a cached read or a write. See `docs/redis-caching.md`.
 - Handlers that reference the auth user via FK (creating tasks, task history, saved views) need a real registered user — use `auth_token()`/`authed_server()`. There is no `POST /users`; create extra users in HTTP tests with `common::register_user()`. `mint_token()`/`fake_authed_server()` skip the DB and only work for handlers that don't persist the user id. Repository tests that create tasks get an Author from `common::make_user(&pool)`.
-- `JWT_SECRET` is read in both `api::build_app()` and the test helper `mint_token()`; they must agree (both default to `dev-secret-change-me`).
+- Refresh tokens are cookies, not JSON. In tests, read one with `response.cookie("refresh_token")` and send it with `.add_cookie(...)` (see `http_refresh_test.rs`). Test apps use `secure_cookies: true`. Each refresh token works once, so a test that refreshes twice must use the new cookie from the first response.
+- `JWT_SECRET` is read in `crates/server/src/main.rs` and passed into `api::build_app()`. Tests sign and verify with `common::test_jwt_secret()` (the env var, else `api::DEV_JWT_SECRET`), so `setup_test_app()` and `mint_token()` always agree.
 
 ## Further docs
 

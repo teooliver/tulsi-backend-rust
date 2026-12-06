@@ -193,3 +193,54 @@ async fn list_user_tasks_returns_assigned_tasks() {
     assert_eq!(body.len(), 1);
     assert_eq!(body[0]["title"], "Alice's task");
 }
+
+#[tokio::test]
+async fn deleting_a_user_keeps_their_task_history() {
+    // No default auth header: each request says which user is acting.
+    let server = TestServer::new(common::setup_test_app().await);
+    let alice = common::auth_token(&server).await;
+    let admin = common::auth_token(&server).await;
+
+    let alice_id = server
+        .get("/auth/me")
+        .authorization_bearer(&alice)
+        .await
+        .json::<serde_json::Value>()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let task: serde_json::Value = server
+        .post("/tasks")
+        .authorization_bearer(&alice)
+        .json(&json!({"title": "Alice's task"}))
+        .await
+        .json();
+    let task_id = task["id"].as_str().unwrap();
+    server
+        .put(&format!("/tasks/{task_id}"))
+        .authorization_bearer(&alice)
+        .json(&json!({"title": "Renamed by Alice"}))
+        .await
+        .assert_status_ok();
+
+    server
+        .delete(&format!("/users/{alice_id}"))
+        .authorization_bearer(&admin)
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    let history: Vec<serde_json::Value> = server
+        .get(&format!("/tasks/{task_id}/history"))
+        .authorization_bearer(&admin)
+        .await
+        .json();
+    assert_eq!(history.len(), 2);
+    assert!(history.iter().all(|h| h["user_id"].is_null()));
+    // The task survives too, with its Author cleared.
+    let task: serde_json::Value = server
+        .get(&format!("/tasks/{task_id}"))
+        .authorization_bearer(&admin)
+        .await
+        .json();
+    assert!(task["author"].is_null());
+}

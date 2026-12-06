@@ -48,7 +48,9 @@ Default environment (overridable):
 
 - `DATABASE_URL` — `postgres://db_user_test:12345@localhost:5432/tulsi_test_db`
 - `REDIS_URL` — `redis://localhost:6379` (optional; app runs without it)
-- `JWT_SECRET` — `dev-secret-change-me` (set this in production)
+- `JWT_SECRET` — `dev-secret-change-me`, with a startup warning (set this in production)
+- `COOKIE_SECURE` — `true` (the `refresh_token` cookie is `Secure`)
+- `CORS_ALLOWED_ORIGINS` — `http://localhost:5173` (where `tulsi-web` always runs in dev)
 - `PORT` — `8080`
 
 The server listens on `http://localhost:8080`.
@@ -83,13 +85,24 @@ curl -X POST http://localhost:8080/auth/register \
   -d '{"name":"Teo","email":"teo@example.com","password":"hunter2hunter2"}'
 ```
 
-The response contains a `token`. Export it for the next calls:
+The response contains a `token` (an access token, valid for 15 minutes) and sets an httpOnly `refresh_token` cookie. Export the token for the next calls:
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:8080/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"teo@example.com","password":"hunter2hunter2"}' \
   | jq -r .token)
+```
+
+### Refresh the access token
+
+Save the cookie at login with `-c`, then exchange it with `-b`. (curl may not send `Secure` cookies over plain http; run the server with `COOKIE_SECURE=false` for this.)
+
+```bash
+curl -s -c cookies.txt -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"teo@example.com","password":"hunter2hunter2"}' > /dev/null
+TOKEN=$(curl -s -b cookies.txt -c cookies.txt -X POST http://localhost:8080/auth/refresh | jq -r .token)
 ```
 
 ### Current user
@@ -121,7 +134,7 @@ curl -X POST http://localhost:8080/projects \
 cargo test --workspace
 ```
 
-The integration tests live in `crates/api/tests/` and use the `db-test` instance on port 5433. See `docs/test-database.md` for why tests need a separate DB and how they serialize against each other.
+The integration tests live in `crates/api/tests/` and use the `db-test` instance on port 5433. The cache tests (`http_cache_test.rs`) also need Redis on 6379 (`TEST_REDIS_URL`, see `docs/redis-caching.md`). See `docs/test-database.md` for why tests need a separate DB and how they serialize against each other.
 
 ## Workspace layout
 

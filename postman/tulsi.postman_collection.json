@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Tulsi Rust Backend",
-    "description": "Generated from the Axum routes in crates/api/src/routes. Run **Auth \u2192 Register** (or Login) first: it stores `token` and `userId`. Create requests store the new id in a collection variable (`taskId`, `boardId`, \u2026) so later requests in the folder work without copy-pasting.",
+    "description": "Generated from the Axum routes in crates/api/src/routes. Run **Auth \u2192 Register** (or Login) first: it stores `token` and `userId`. Access tokens last 15 minutes; run **Auth \u2192 Refresh** to get a new one. Create requests store the new id in a collection variable (`taskId`, `boardId`, \u2026) so later requests in the folder work without copy-pasting.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -161,7 +161,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "Returns an access token (15 minutes; saved as {{token}}) and sets the httpOnly refresh_token cookie. Run Auth \u2192 Refresh when the token expires."
           },
           "event": [
             {
@@ -207,7 +208,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "Returns an access token (15 minutes; saved as {{token}}) and sets the httpOnly refresh_token cookie. Run Auth \u2192 Refresh when the token expires."
           },
           "event": [
             {
@@ -217,6 +219,38 @@
                 "exec": [
                   "if (pm.response.code < 300) { const json = pm.response.json(); pm.collectionVariables.set('token', json.token); }",
                   "if (pm.response.code < 300) { const json = pm.response.json(); pm.collectionVariables.set('userId', json.user.id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Uses the httpOnly refresh_token cookie Postman saved at Login/Register; stores the new access token. Each refresh token works once. If Postman doesn't send the cookie over plain http (it's Secure), run the server with COOKIE_SECURE=false.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) { const json = pm.response.json(); pm.collectionVariables.set('token', json.token); }"
                 ]
               }
             }
@@ -237,6 +271,45 @@
                 "me"
               ]
             }
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Revokes the current refresh token and clears its cookie.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Logout all sessions",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout-all"
+              ]
+            },
+            "description": "Revokes every refresh token of the logged-in user. Needs the access token."
           }
         }
       ]
@@ -1309,7 +1382,7 @@
                 "{{userId}}"
               ]
             },
-            "description": "Known issue: returns 500 if the user has any task history, because task_history.user_id has no ON DELETE rule."
+            "description": "Deletes the user. Their task history is kept with user_id set to null, and tasks they authored or were assigned keep existing with those fields cleared."
           }
         }
       ],

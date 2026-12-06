@@ -1,38 +1,54 @@
-# Observability Setup
+# Observability
 
-## Overview
+Structured logs, distributed traces and Prometheus metrics for the Tulsi Rust backend. All of it lives in the `observability` crate (`crates/observability/src/lib.rs`).
 
-The observability stack provides structured logging, distributed tracing, and Prometheus metrics for the Tulsi Rust backend.
+## How it fits together
 
-## New file: `src/observability.rs`
+- **Startup:** `crates/server/src/main.rs` calls `observability::init_observability()` first. It installs the global Prometheus recorder, sets up the `tracing` subscriber (log filter, pretty or JSON output) and, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, OTLP export of traces and metrics. It returns an `Observability` value holding the `PrometheusHandle` and the OTLP providers.
+- **Per request:** `build_app()` in `crates/api/src/lib.rs` wraps every route in two layers:
+  - `TraceLayer` (tower-http) opens a span per request and logs its start and finish (status, latency) at `debug`. With OTLP enabled, every `tracing` span is also exported as an OpenTelemetry span.
+  - `track_http_metrics` records the RED metrics below.
+- **Shutdown:** on Ctrl-C or SIGTERM the server stops accepting connections, lets in-flight requests finish, then calls `Observability::shutdown()` to flush buffered spans and metrics to the OTLP endpoint.
 
-- `init_observability()` — sets up the full stack and returns a `PrometheusHandle`
-- Structured logging via `tracing-subscriber` with `EnvFilter` (configurable via `RUST_LOG`)
-- JSON log format when `LOG_FORMAT=json`
-- OpenTelemetry OTLP export (traces via Tempo, metrics via Mimir) — **only activates** when `OTEL_EXPORTER_OTLP_ENDPOINT` is set
-- `GET /metrics` — Prometheus-format metrics endpoint
-- `GET /health` — DB connectivity check
+## Metrics
 
-## Modified files
+| Metric | Type | Labels |
+|---|---|---|
+| `http_requests_total` | counter | `method`, `route`, `status` |
+| `http_request_duration_seconds` | histogram (buckets 5 ms … 10 s) | `method`, `route`, `status` |
+| `cache_lookups_total` | counter | `key` (key pattern, ids replaced by `{id}`), `result` (`hit` / `miss` / `error`) |
 
-- `Cargo.toml` — added `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`, `tracing-opentelemetry`, `metrics`, `metrics-exporter-prometheus`, `tower-http` trace feature
-- `src/lib.rs` — wired in `TraceLayer` middleware, `/health`, and `/metrics` routes
-- `src/main.rs` — replaced `tracing_subscriber::fmt::init()` with `observability::init_observability()`
-- `tests/common/mod.rs` — updated for new `build_app` signature
+`cache_lookups_total` is recorded by `RedisCache::get` (`crates/cache/src/lib.rs`), so it only appears when Redis is configured. See `docs/redis-caching.md` for a hit-rate query.
 
-## Environment Variables
+`route` is the route template (`/tasks/{id}`), never the raw path, so IDs don't create new series. Requests that match no route get `route="unmatched"`. Requests rejected by `require_auth` are still recorded under their route, with `status="401"`.
+
+To add a metric, call the `metrics` macros (`metrics::counter!`, `histogram!`, `gauge!`) anywhere. They record into the global Prometheus recorder. Histograms need buckets in `observability::prometheus_builder()`, otherwise they're rendered as summaries.
+
+These metrics are exported **only through `/metrics`** (Prometheus pull). The OTLP meter provider is set up but nothing records into it yet.
+
+## Endpoints
+
+- `GET /metrics`: Prometheus text format. Scrape this.
+- `GET /health`: runs `SELECT 1`. Returns `200 ok`, or `503` when the database is unreachable.
+
+## Environment variables
 
 | Variable | Purpose | Default |
 |---|---|---|
 | `RUST_LOG` | Log level filter | `info,sqlx=warn,tower_http=debug` |
 | `LOG_FORMAT` | Set to `json` for JSON logs | pretty (human-readable) |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Grafana OTLP endpoint (e.g. `http://localhost:4317`) | disabled |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP gRPC endpoint (e.g. `http://localhost:4317`) | disabled |
 
 ## Connecting to Grafana
 
-When you have a Grafana instance ready, set `OTEL_EXPORTER_OTLP_ENDPOINT` and:
-- **Traces** will flow to **Tempo**
-- **Metrics** will flow to **Mimir/Prometheus**
-- **Logs** can be collected by **Loki** (via a log collector like Grafana Alloy reading the JSON stdout)
+- **Metrics:** have Prometheus (or Grafana Alloy) scrape `/metrics`.
+- **Traces:** set `OTEL_EXPORTER_OTLP_ENDPOINT` and spans go to Tempo.
+- **Logs:** set `LOG_FORMAT=json` and have a collector such as Grafana Alloy ship stdout to Loki.
 
-The `/metrics` endpoint can also be scraped directly by Prometheus.
+## Tests
+
+Test binaries share one global recorder through `common::prometheus_handle()`, so `/metrics` in a test app shows what was recorded. Counters accumulate across the tests in one binary. Assert that series exist, not exact counts (see `crates/api/tests/http_metrics_test.rs`).
+
+## Known gaps
+
+See `docs/improvements.md`: incoming trace context isn't propagated, and nothing has spans below the request level.

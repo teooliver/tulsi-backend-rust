@@ -1,10 +1,11 @@
 use sqlx::postgres::PgPoolOptions;
-use tower_http::cors::CorsLayer;
+use axum::http::{HeaderValue, Method};
+use tower_http::cors::{AllowHeaders, CorsLayer};
 use cache::RedisCache;
 
 #[tokio::main]
 async fn main() {
-    let prometheus_handle = observability::init_observability();
+    let observability = observability::init_observability();
 
     let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://db_user_test:12345@localhost:5432/tulsi_test_db".to_string()
@@ -23,32 +24,44 @@ async fn main() {
 
     // Connect to Redis (optional — app works without it)
     let redis_cache = match std::env::var("REDIS_URL") {
-        Ok(redis_url) => {
-            match redis::Client::open(redis_url.as_str()) {
-                Ok(client) => match redis::aio::ConnectionManager::new(client).await {
-                    Ok(conn) => {
-                        tracing::info!("Connected to Redis at {redis_url}");
-                        Some(RedisCache::new(conn))
-                    }
-                    Err(e) => {
-                        tracing::warn!("Failed to connect to Redis: {e}. Running without cache.");
-                        None
-                    }
-                },
-                Err(e) => {
-                    tracing::warn!("Invalid REDIS_URL: {e}. Running without cache.");
-                    None
-                }
+        Ok(redis_url) => match RedisCache::connect(&redis_url).await {
+            Ok(cache) => {
+                tracing::info!("Connected to Redis at {redis_url}");
+                Some(cache)
             }
-        }
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to connect to Redis at {redis_url}: {e}. Running without cache."
+                );
+                None
+            }
+        },
         Err(_) => {
             tracing::info!("REDIS_URL not set. Running without cache.");
             None
         }
     };
 
-    let app = api::build_app(pool, redis_cache, prometheus_handle)
-        .layer(CorsLayer::permissive());
+    let jwt_secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| {
+        tracing::warn!(
+            "JWT_SECRET is not set: signing tokens with the public development secret. \
+             Anyone can forge login tokens for this server. Set JWT_SECRET in production."
+        );
+        api::DEV_JWT_SECRET.to_string()
+    });
+
+    let secure_cookies = std::env::var("COOKIE_SECURE").map_or(true, |v| v != "false");
+
+    let auth_config = api::AuthConfig {
+        jwt_secret,
+        secure_cookies,
+    };
+    let app = api::build_app(
+        pool,
+        redis_cache,
+        observability.prometheus_handle.clone(),
+        auth_config,
+    ).layer(cors_layer());
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
     let addr = format!("0.0.0.0:{port}");
@@ -57,5 +70,65 @@ async fn main() {
         .unwrap_or_else(|e| panic!("Failed to bind to {addr}: {e}"));
 
     tracing::info!("Server running on http://{addr}");
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .unwrap();
+
+    tracing::info!("Server stopped; flushing telemetry");
+    observability.shutdown().await;
+}
+
+/// Resolves on Ctrl-C or SIGTERM (what `docker stop` and Kubernetes send), so
+/// in-flight requests finish and buffered telemetry is flushed before exit.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to listen for Ctrl-C");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to listen for SIGTERM")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+    tracing::info!("Shutdown signal received; draining in-flight requests");
+}
+
+/// Where the web client (`clients/tulsi-web`) runs in development. Its Vite
+/// config pins this origin with `strictPort`.
+const DEV_FRONTEND_ORIGIN: &str = "http://localhost:5173";
+
+/// Frontend origins allowed to call the API with credentials (the refresh
+/// cookie). Credentialed CORS can't use a wildcard, so origins are listed
+/// explicitly in `CORS_ALLOWED_ORIGINS` (comma-separated).
+fn cors_layer() -> CorsLayer {
+    let origins = std::env::var("CORS_ALLOWED_ORIGINS")
+        .unwrap_or_else(|_| DEV_FRONTEND_ORIGIN.to_string());
+    let origins: Vec<HeaderValue> = origins
+        .split(',')
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+        .map(|o| {
+            o.parse()
+                .unwrap_or_else(|e| panic!("Invalid origin {o:?} in CORS_ALLOWED_ORIGINS: {e}"))
+        })
+        .collect();
+    tracing::info!("CORS allowed origins: {origins:?}");
+
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_credentials(true)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_headers(AllowHeaders::mirror_request())
 }

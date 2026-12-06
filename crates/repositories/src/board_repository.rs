@@ -4,6 +4,8 @@ use uuid::Uuid;
 use cache::RedisCache;
 use models::board::{Board, CreateBoard, UpdateBoard};
 
+use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+
 pub struct BoardRepository {
     pool: PgPool,
     cache: Option<RedisCache>,
@@ -16,7 +18,7 @@ impl BoardRepository {
 
     pub async fn find_all(&self) -> Result<Vec<Board>, sqlx::Error> {
         if let Some(cache) = &self.cache {
-            if let Some(boards) = cache.get::<Vec<Board>>("boards:all").await {
+            if let Some(boards) = cache.get::<Vec<Board>>(keys::BOARDS_ALL).await {
                 return Ok(boards);
             }
         }
@@ -27,14 +29,14 @@ impl BoardRepository {
                 .await?;
 
         if let Some(cache) = &self.cache {
-            cache.set("boards:all", &boards).await;
+            cache.set(keys::BOARDS_ALL, &boards).await;
         }
 
         Ok(boards)
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Board>, sqlx::Error> {
-        let key = format!("board:{id}");
+        let key = keys::board(id);
 
         if let Some(cache) = &self.cache {
             if let Some(board) = cache.get::<Board>(&key).await {
@@ -64,7 +66,7 @@ impl BoardRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            cache.delete(&["boards:all"]).await;
+            cache.delete(&[keys::BOARDS_ALL]).await;
         }
 
         Ok(board)
@@ -90,24 +92,61 @@ impl BoardRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            let key = format!("board:{id}");
-            cache.delete(&[&key, "boards:all"]).await;
+            let key = keys::board(id);
+            cache.delete(&[&key, keys::BOARDS_ALL]).await;
         }
 
         Ok(board)
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query("DELETE FROM boards WHERE id = $1")
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+        let mut tx = self.pool.begin().await?;
 
-        if let Some(cache) = &self.cache {
-            let key = format!("board:{id}");
-            cache.delete(&[&key, "boards:all"]).await;
+        // Deleting a board cascades to its columns, which sets `column_id` to
+        // NULL on their tasks. Lock the board and its columns so nothing is
+        // added to them meanwhile, and collect what to evict from the cache.
+        let board_exists: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM boards WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if board_exists.is_none() {
+            return Ok(false);
         }
 
-        Ok(result.rows_affected() > 0)
+        let column_ids: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM columns WHERE board_id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+
+        let tasks = sqlx::query_as::<_, TaskPlacement>(&format!(
+            "SELECT {TASK_PLACEMENT_COLUMNS} FROM tasks
+             WHERE column_id = ANY($1) AND deleted_at IS NULL"
+        ))
+        .bind(&column_ids)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        sqlx::query("DELETE FROM boards WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+
+        if let Some(cache) = &self.cache {
+            let mut stale_keys = task_keys(&tasks);
+            stale_keys.push(keys::board(id));
+            stale_keys.push(keys::BOARDS_ALL.to_string());
+            stale_keys.push(keys::board_columns(id));
+            for &column_id in &column_ids {
+                stale_keys.push(keys::column(column_id));
+                stale_keys.push(keys::column_tasks(column_id));
+            }
+            cache.delete(&stale_keys).await;
+        }
+
+        Ok(true)
     }
 }

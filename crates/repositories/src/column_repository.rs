@@ -1,9 +1,11 @@
-use sqlx::PgPool;
+use sqlx::{FromRow, PgPool, Row};
 use uuid::Uuid;
 
 use cache::RedisCache;
 use models::column::{Column, CreateColumn, UpdateColumn};
 use models::task::Task;
+
+use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
 
 pub struct ColumnRepository {
     pool: PgPool,
@@ -16,7 +18,7 @@ impl ColumnRepository {
     }
 
     pub async fn find_by_board_id(&self, board_id: Uuid) -> Result<Vec<Column>, sqlx::Error> {
-        let key = format!("board:{board_id}:columns");
+        let key = keys::board_columns(board_id);
 
         if let Some(cache) = &self.cache {
             if let Some(columns) = cache.get::<Vec<Column>>(&key).await {
@@ -39,7 +41,7 @@ impl ColumnRepository {
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Column>, sqlx::Error> {
-        let key = format!("column:{id}");
+        let key = keys::column(id);
 
         if let Some(cache) = &self.cache {
             if let Some(column) = cache.get::<Column>(&key).await {
@@ -74,7 +76,7 @@ impl ColumnRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            let board_key = format!("board:{board_id}:columns");
+            let board_key = keys::board_columns(board_id);
             cache.delete(&[&board_key]).await;
         }
 
@@ -101,11 +103,11 @@ impl ColumnRepository {
         .await?;
 
         if let Some(cache) = &self.cache {
-            let key = format!("column:{id}");
+            let key = keys::column(id);
             // Also invalidate board columns list if we have the column data
             let mut keys_to_delete = vec![key.clone()];
             if let Some(ref col) = column {
-                keys_to_delete.push(format!("board:{}:columns", col.board_id));
+                keys_to_delete.push(keys::board_columns(col.board_id));
             }
             let key_refs: Vec<&str> = keys_to_delete.iter().map(|s| s.as_str()).collect();
             cache.delete(&key_refs).await;
@@ -115,33 +117,47 @@ impl ColumnRepository {
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<bool, sqlx::Error> {
-        // Fetch the column first to know the board_id for cache invalidation
-        let column = sqlx::query_as::<_, Column>("SELECT * FROM columns WHERE id = $1")
+        let mut tx = self.pool.begin().await?;
+
+        // Lock the column so no task moves into it before the delete; its
+        // tasks get `column_id = NULL` (ON DELETE SET NULL), so their cache
+        // keys must go too.
+        let column = sqlx::query_as::<_, Column>("SELECT * FROM columns WHERE id = $1 FOR UPDATE")
             .bind(id)
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *tx)
             .await?;
 
-        let result = sqlx::query("DELETE FROM columns WHERE id = $1")
+        let Some(column) = column else {
+            return Ok(false);
+        };
+
+        let tasks = sqlx::query_as::<_, TaskPlacement>(&format!(
+            "SELECT {TASK_PLACEMENT_COLUMNS} FROM tasks WHERE column_id = $1 AND deleted_at IS NULL"
+        ))
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        sqlx::query("DELETE FROM columns WHERE id = $1")
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+
+        tx.commit().await?;
 
         if let Some(cache) = &self.cache {
-            let key = format!("column:{id}");
-            let tasks_key = format!("column:{id}:tasks");
-            let mut keys_to_delete = vec![key, tasks_key];
-            if let Some(col) = column {
-                keys_to_delete.push(format!("board:{}:columns", col.board_id));
-            }
-            let key_refs: Vec<&str> = keys_to_delete.iter().map(|s| s.as_str()).collect();
-            cache.delete(&key_refs).await;
+            let mut stale_keys = task_keys(&tasks);
+            stale_keys.push(keys::column(id));
+            stale_keys.push(keys::column_tasks(id));
+            stale_keys.push(keys::board_columns(column.board_id));
+            cache.delete(&stale_keys).await;
         }
 
-        Ok(result.rows_affected() > 0)
+        Ok(true)
     }
 
     pub async fn find_tasks(&self, column_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {
-        let key = format!("column:{column_id}:tasks");
+        let key = keys::column_tasks(column_id);
 
         if let Some(cache) = &self.cache {
             if let Some(tasks) = cache.get::<Vec<Task>>(&key).await {
@@ -169,33 +185,36 @@ impl ColumnRepository {
         task_id: Uuid,
         column_id: Uuid,
     ) -> Result<Option<(Option<Uuid>, Task)>, sqlx::Error> {
-        // Get the task's current column for cache invalidation and history
-        let old_task = sqlx::query_as::<_, Task>("SELECT * FROM tasks WHERE id = $1 AND deleted_at IS NULL")
-            .bind(task_id)
-            .fetch_optional(&self.pool)
-            .await?;
-
-        let old_column_id = old_task.as_ref().and_then(|t| t.column_id);
-
-        let task = sqlx::query_as::<_, Task>(
-            "UPDATE tasks SET column_id = $2, updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING *",
+        // `old` locks the row and captures its column before the update, for
+        // cache invalidation and the history entry.
+        let row = sqlx::query(
+            "WITH old AS (
+                SELECT id, column_id FROM tasks
+                WHERE id = $1 AND deleted_at IS NULL
+                FOR UPDATE
+            )
+            UPDATE tasks t SET column_id = $2, updated_at = NOW()
+            FROM old
+            WHERE t.id = old.id AND t.deleted_at IS NULL
+            RETURNING t.*, old.column_id AS old_column_id",
         )
         .bind(task_id)
         .bind(column_id)
         .fetch_optional(&self.pool)
         .await?;
 
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let task = Task::from_row(&row)?;
+        let old_column_id: Option<Uuid> = row.try_get("old_column_id")?;
+
         if let Some(cache) = &self.cache {
-            let task_key = format!("task:{task_id}");
-            let new_col_key = format!("column:{column_id}:tasks");
-            let mut keys_to_delete = vec![task_key, new_col_key, "tasks:all".to_string()];
-            if let Some(old_col) = old_column_id {
-                keys_to_delete.push(format!("column:{old_col}:tasks"));
-            }
-            let key_refs: Vec<&str> = keys_to_delete.iter().map(|s| s.as_str()).collect();
-            cache.delete(&key_refs).await;
+            let new = TaskPlacement::from(&task);
+            let old = TaskPlacement { column_id: old_column_id, ..new };
+            cache.delete(&task_keys(&[old, new])).await;
         }
 
-        Ok(task.map(|t| (old_column_id, t)))
+        Ok(Some((old_column_id, task)))
     }
 }
