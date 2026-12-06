@@ -37,7 +37,7 @@ cargo test -p api --test http_task_test create_task        # single test by name
 ## Further docs
 
 - `OPENAPI.md` — utoipa usage and generating frontend TS types from `/api-docs/openapi.json`
-- `OBSERVABILITY.md` — Prometheus / OpenTelemetry setup
+- `OBSERVABILITY.md` — Prometheus / OpenTelemetry setup, and `/livez` vs `/health`
 - `docs/redis-caching.md`, `docs/test-database.md`
 - `docs/deployment.md` — planned Railway + Neon deployment: spending cap, Postgres TLS (`sslmode=verify-full`), Redis, and the same-site domain setup the refresh cookie needs
 - `docs/hosting-options.md` — why Railway (hard spending cap) over Fly.io and other hosts

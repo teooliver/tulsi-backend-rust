@@ -211,6 +211,12 @@ pub async fn metrics_handler(
     handle.render()
 }
 
+/// Handler for GET /livez — says the process is up. Never touches the
+/// database, so uptime monitors can call it often without keeping Neon awake.
+pub async fn livez_handler() -> impl IntoResponse {
+    (StatusCode::OK, "ok")
+}
+
 /// Handler for GET /health — checks database connectivity.
 pub async fn health_handler(
     State(pool): State<PgPool>,

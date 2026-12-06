@@ -85,7 +85,7 @@ which.
 **Neon** stays on the Free plan. It can't bill you: when the monthly compute
 hours run out, compute is suspended until the next month and the API returns
 errors until then. ([plans](https://neon.com/docs/introduction/plans)) That is
-also why nothing should call `/health` every few minutes (see
+also why nothing should call `/health` every few minutes (use `/livez`) (see
 [Health check](#health-check)).
 
 ## Neon setup
@@ -147,8 +147,9 @@ awake. ([healthchecks](https://docs.railway.com/deployments/healthchecks))
 
 External uptime monitors are different: one calling `/health` every few minutes
 keeps Neon awake all month and uses up the Free plan's compute hours. Point
-them at a route that doesn't query the database (TUL-005 in the Tulsi Home
-repo).
+them at **`/livez`**, which returns `200 ok` without touching the database.
+[`OBSERVABILITY.md`](../OBSERVABILITY.md#livez-and-health) explains when to
+use which.
 
 ### `/metrics` is public
 

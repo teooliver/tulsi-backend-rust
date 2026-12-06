@@ -13,7 +13,7 @@ use utoipa_swagger_ui::SwaggerUi;
 
 use auth::{JwtSecret, require_auth};
 use cache::RedisCache;
-use observability::{health_handler, metrics_handler, track_http_metrics};
+use observability::{health_handler, livez_handler, metrics_handler, track_http_metrics};
 use repositories::board_repository::BoardRepository;
 use repositories::column_repository::ColumnRepository;
 use repositories::label_repository::LabelRepository;
@@ -188,6 +188,7 @@ pub fn build_app(
 
     let public_routes = Router::new()
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+        .route("/livez", get(livez_handler))
         .route("/health", get(health_handler).with_state(pool))
         .route("/metrics", get(metrics_handler).with_state(prometheus_handle))
         .merge(auth_routes(user_repo.clone()));

@@ -74,7 +74,8 @@ http://localhost:8080/api-docs/openapi.json
 ### Health
 
 ```bash
-curl http://localhost:8080/health
+curl http://localhost:8080/health   # checks the database too
+curl http://localhost:8080/livez    # process only; for uptime monitors
 ```
 
 ### Register a user
@@ -147,7 +148,7 @@ clear:
 | `models` | Domain types & DTOs (serde / sqlx `FromRow` / utoipa `ToSchema`) |
 | `auth` | JWT creation, `require_auth` middleware, `AuthUser` extractor |
 | `cache` | `RedisCache` wrapper |
-| `observability` | tracing + OTLP init, `/health` and `/metrics` handlers |
+| `observability` | tracing + OTLP init, `/health`, `/livez` and `/metrics` handlers |
 | `repositories` | All SQL; one `*_repository.rs` per resource (deps: `models`, `cache`) |
 | `api` | Axum handlers, routes, `build_app()`, OpenAPI doc; hosts integration tests |
 | `server` | Thin binary: config, migrations, Redis wiring, serves `api::build_app()` |
@@ -156,5 +157,5 @@ clear:
 ## Useful files
 
 - `OPENAPI.md` — why we use utoipa and how to generate TS types on the frontend
-- `OBSERVABILITY.md` — Prometheus / OpenTelemetry setup
+- `OBSERVABILITY.md` — Prometheus / OpenTelemetry setup, and `/livez` vs `/health`
 - `AGENTS.md` — project conventions
