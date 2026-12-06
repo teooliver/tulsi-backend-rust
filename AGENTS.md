@@ -45,7 +45,8 @@ crates/
 │                                    #   (deps: models, auth, cache, observability, repositories)
 ├── server/        src/main.rs       # Binary: DB connection, migrations, Redis, server startup
 └── seed/          src/main.rs       # Standalone seed-data binary (cargo run -p seed)
-docker-compose.yml                   # Postgres (dev + test), Redis, app
+docker-compose.yml                   # Postgres (dev + test, TLS only), Redis, app, one-off `certs`
+dev/postgres/                        # make-certs.sh (local CA + server cert into .dev-certs/), pg_hba.conf
 ```
 
 Dependency direction is acyclic: `models`/`auth`/`cache`/`observability` are
@@ -157,9 +158,11 @@ docker compose up -d   # starts db (5432), db-test (5433), redis (6379)
 | `db-test` | 5433 | `tulsi_test_db_test` |
 | `redis` | 6379 | — |
 
+Both Postgres containers require TLS, like Neon in production: a one-off `certs` service creates a local-only CA and server certificate in the git-ignored `.dev-certs/` (`dev/postgres/make-certs.sh`), and `dev/postgres/pg_hba.conf` refuses plain connections. Local URLs use `sslmode=verify-full&sslrootcert=<repo>/.dev-certs/ca.crt`.
+
 Defaults (overridable via env):
-- `DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5432/tulsi_test_db`
-- `TEST_DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test`
+- `DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5432/tulsi_test_db?sslmode=verify-full&sslrootcert=<repo>/.dev-certs/ca.crt` (absolute path, built from `CARGO_MANIFEST_DIR`)
+- `TEST_DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test?sslmode=verify-full&sslrootcert=<repo>/.dev-certs/ca.crt` (`common::test_database_url()`)
 - `REDIS_URL` — optional; unset means run without cache
 - `TEST_REDIS_URL` — Redis for the cache tests; defaults to `redis://localhost:6379/15`
 - `JWT_SECRET` — read in `crates/server/src/main.rs`; when unset the server logs a warning and falls back to the public `api::DEV_JWT_SECRET` (`dev-secret-change-me`). Always set it in production.

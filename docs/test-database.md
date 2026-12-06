@@ -20,8 +20,10 @@ lives in `pgdata_test`, so the constant truncating and migrating never touches
 `pgdata`.
 
 Tests connect via `TEST_DATABASE_URL`, defaulting to
-`postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test`
-(`crates/api/tests/common/mod.rs`). The dev container pre-sets this variable, so
+`postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test?sslmode=verify-full&sslrootcert=<repo>/.dev-certs/ca.crt`
+(`test_database_url()` in `crates/api/tests/common/mod.rs`). Like the dev
+database, `db-test` only accepts TLS connections; `db_tls_test.rs` checks
+that. The dev container pre-sets this variable, so
 tests find `db-test` automatically.
 
 ## Why the database is wiped between tests

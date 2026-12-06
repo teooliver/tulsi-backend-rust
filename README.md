@@ -46,7 +46,7 @@ cargo run -p server
 
 Default environment (overridable):
 
-- `DATABASE_URL` — `postgres://db_user_test:12345@localhost:5432/tulsi_test_db`
+- `DATABASE_URL` — `postgres://db_user_test:12345@localhost:5432/tulsi_test_db?sslmode=verify-full&sslrootcert=<repo>/.dev-certs/ca.crt`. Local Postgres requires TLS like production; `docker compose up` creates the certificates in `.dev-certs/`.
 - `REDIS_URL` — `redis://localhost:6379` (optional; app runs without it)
 - `JWT_SECRET` — `dev-secret-change-me`, with a startup warning (set this in production)
 - `COOKIE_SECURE` — `true` (the `refresh_token` cookie is `Secure`)

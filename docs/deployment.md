@@ -14,15 +14,28 @@ Prices and Railway behaviour below were checked on 2026-12-06.
 
 ## Before deploying
 
-### Blocker: Postgres needs TLS
+### Postgres over TLS
 
-Neon only accepts TLS connections. The `sqlx` dependency in the root
-`Cargo.toml` has no TLS feature, so connecting with `?sslmode=require` fails at
-startup. Add `tls-rustls`:
+Neon only accepts TLS connections. `sqlx` is built with the `tls-rustls`
+feature (root `Cargo.toml`) for that: rustls, with the trusted certificate
+authorities compiled into the binary, so the Docker image needs no OpenSSL.
+`crates/api/tests/db_tls_test.rs` fails if the feature is ever removed, since
+without it the server works locally but can't start against Neon.
 
-```toml
-sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate"] }
-```
+Use **`?sslmode=verify-full`** in the Neon URL, not `require`. In sqlx,
+`require` encrypts the connection but doesn't check the server's certificate,
+so anyone in between could pose as the database and receive its password.
+`verify-full` also checks that the certificate is signed by a trusted authority
+and issued for the Neon hostname. (Not yet tested against Neon; if it fails,
+`require` still connects.)
+
+Local development works the same way. Both docker compose Postgres containers
+require TLS and refuse plain connections, and the local URLs use
+`sslmode=verify-full` with `sslrootcert` pointing at a local-only CA. The
+one-off `certs` service creates that CA and the server certificate in the
+git-ignored `.dev-certs/` on the first `docker compose up`
+(`dev/postgres/make-certs.sh`). `crates/api/tests/db_tls_test.rs` checks both
+halves: a verified TLS connection works, and a plain one is refused.
 
 ### Pick the region pair
 
@@ -103,7 +116,7 @@ so the repo keeps no Railway config for now.
    it and are skipped if it fails.
    ([GitHub autodeploys](https://docs.railway.com/guides/github-autodeploys))
 3. **Variables** (service → Variables):
-   - `DATABASE_URL`: Neon direct URL with `?sslmode=require`
+   - `DATABASE_URL`: Neon direct URL with `?sslmode=verify-full`
    - `JWT_SECRET`: without it the server falls back to the public dev secret
    - `CORS_ALLOWED_ORIGINS`: see [Domains and cookies](#domains-and-cookies)
    - `PORT=8080`: set it explicitly. Railway's docs don't say whether it

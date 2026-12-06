@@ -483,8 +483,8 @@ platform. That's a small code change in `crates/observability` and
 ## What changes in this repo per option
 
 Needed for **every** option: the `tls-rustls` feature on `sqlx`
-(`deployment.md` blocker), and the secrets `DATABASE_URL` (Neon direct URL with
-`?sslmode=require`), `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`. All platforms here
+(now added; see `deployment.md`), and the secrets `DATABASE_URL` (Neon direct URL with
+`?sslmode=verify-full`), `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`. All platforms here
 set `PORT` or let you set it; the app already reads it.
 
 | Option | Files to add | Notes |
