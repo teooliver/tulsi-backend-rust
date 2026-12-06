@@ -38,4 +38,5 @@ cargo test -p api --test http_task_test create_task        # single test by name
 - `OPENAPI.md` — utoipa usage and generating frontend TS types from `/api-docs/openapi.json`
 - `OBSERVABILITY.md` — Prometheus / OpenTelemetry setup
 - `docs/redis-caching.md`, `docs/test-database.md`
+- `docs/deployment.md` — planned Fly.io + Neon deployment: sqlx TLS blocker, Redis, and the same-site domain setup the refresh cookie needs
 - `docs/improvements.md` — backlog of known weaknesses deferred for later; add an entry when you spot one you're not fixing
