@@ -1,11 +1,16 @@
-# Deployment Plan: Fly.io + Neon
+# Deployment Plan: Railway + Neon
 
 Status: **planned, not yet done.** These notes cover deploying the server to
-[Fly.io](https://fly.io) with Postgres hosted on [Neon](https://neon.com).
+[Railway](https://railway.com) with Postgres hosted on [Neon](https://neon.com)
+and the domain on Cloudflare. Why Railway and not Fly.io or the others:
+[`hosting-options.md`](hosting-options.md). In short, Railway can **cap the
+monthly bill and shut the service down** at the cap; Fly.io can't.
 
 The app is mostly ready for this already. It reads `PORT` and `DATABASE_URL`
 from the environment, shuts down cleanly on SIGTERM, runs without Redis, and
-has a multi-stage `Dockerfile` that Fly can build.
+has a multi-stage `Dockerfile` that Railway builds as is.
+
+Prices and Railway behaviour below were checked on 2026-12-06.
 
 ## Before deploying
 
@@ -19,7 +24,58 @@ startup. Add `tls-rustls`:
 sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate"] }
 ```
 
-### Neon setup
+### Pick the region pair
+
+Railway and Neon have to sit close together. Most handlers run several queries
+per request, so the distance is paid several times per request.
+
+| Where you are | Railway region | Neon region | Notes |
+|---|---|---|---|
+| US | US East (Virginia) | `aws-us-east-1` (N. Virginia) | Same metro. |
+| Europe | EU West (Amsterdam) | `aws-eu-central-1` (Frankfurt) or `aws-eu-west-2` (London) | Different cities, so each query takes a few ms more. Accepted trade-off for the spending cap. |
+
+([Railway regions](https://docs.railway.com/reference/deployment-regions),
+[Neon regions](https://neon.com/docs/introduction/regions))
+
+Latency between Amsterdam and Frankfurt/London was not measured. Check it after
+the first deploy (the request duration metrics at `/metrics` will show it).
+
+## Cost and the spending cap
+
+The requirement: a mistake must never cost more than a fixed amount. The
+service should go offline instead.
+
+**Railway Hobby** costs $5/month and includes $5 of resource usage. Usage above
+$5 is billed on top. Rates: RAM $10/GB/month, CPU $20/vCPU/month, egress
+$0.05/GB, billed per second on what is actually used, not what is reserved.
+Builds are free. ([pricing](https://railway.com/pricing),
+[plans](https://docs.railway.com/reference/pricing/plans)) An idle Rust binary
+uses little of either, so this app should stay within the included $5.
+
+**Set a hard limit** under Workspace Usage → *Set Usage Limits*
+(railway.com/workspace/usage), for **Compute Usage**:
+
+- **Hard limit: $10** (the minimum allowed). When usage reaches it, "all your
+  workloads will be taken offline". Railway emails reminders at 75%, 90% and
+  100% first.
+- **Custom email alert: $5**, so you hear about it as soon as usage goes past
+  the included amount. Alerts don't affect the service.
+
+To bring the service back, raise or remove the limit and Railway redeploys it;
+otherwise it tries to restart it at the next billing cycle.
+([cost control](https://docs.railway.com/reference/usage-limits))
+
+The docs don't say whether the $5 plan fee counts toward the limit. So the worst
+case is **$10–15 a month**. Check the usage page after the first invoice to see
+which.
+
+**Neon** stays on the Free plan. It can't bill you: when the monthly compute
+hours run out, compute is suspended until the next month and the API returns
+errors until then. ([plans](https://neon.com/docs/introduction/plans)) That is
+also why nothing should call `/health` every few minutes (see
+[Health check](#health-check)).
+
+## Neon setup
 
 - **Use Neon's direct connection URL, not the pooled (`-pooler`) one.** The
   pooled URL goes through PgBouncer in transaction mode, which breaks the
@@ -27,58 +83,83 @@ sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres",
   most 5 connections per instance (`crates/server/src/main.rs`), you don't need
   the pooler. If you ever switch the app to it, keep the direct URL for
   migrations.
-- **Put Fly and Neon in the same region**, e.g. Neon `aws-eu-central-1` with Fly
-  `fra`, or Neon `aws-us-east-1` with Fly `iad`. Most handlers run several
-  queries per request, so the distance between them adds up quickly.
-- **Scale-to-zero:** Neon suspends idle compute to save money. The first request
-  after it wakes takes a few hundred ms extra.
+- **Scale-to-zero:** Neon suspends idle compute after 5 minutes. The first
+  request after it wakes takes a few hundred ms extra.
 - **Neon branches** are useful for preview environments, or for testing a
   migration against a copy of production data before you run it for real.
 
-### Fly setup
+## Railway setup
 
-- **Health check:** `/health` pings the database. A Fly health check calling it
-  every 15s would keep Neon awake all the time (and you'd pay for those compute
-  hours). Either check a path that doesn't touch the database, check less often,
-  or accept that cost.
-- **Migrations** run on startup. That is safe with several instances when using
-  Neon's direct URL, because the migration lock stops two instances from
-  migrating at once. Fly's `release_command` is a cleaner option for later.
-- **Secrets** (`fly secrets set ...`):
-  - `DATABASE_URL`: Neon direct URL with `?sslmode=require`
-  - `JWT_SECRET`: without it the server falls back to the public dev secret
-  - `CORS_ALLOWED_ORIGINS`: see [Domains and cookies](#domains-and-cookies)
-  - Leave `COOKIE_SECURE` unset; it defaults to `true`, which is correct because
-    Fly serves HTTPS.
-- **`/metrics` is public.** Once deployed, anyone can read it. Block it at the
-  edge or put it behind auth.
+Configure the service in the Railway dashboard. Railway's `railway.toml` /
+`railway.json` files are deprecated (legacy services keep working until
+2027-01-01) and their replacement is a TypeScript file, `.railway/railway.ts`,
+so the repo keeps no Railway config for now.
+([config as code](https://docs.railway.com/reference/config-as-code))
+
+1. **Create the project** from the GitHub repo. Railway finds the `Dockerfile`
+   and builds it. Pick the region from the table above.
+2. **Deploys:** pushing to the connected branch deploys it. Turn on **Wait for
+   CI** if a GitHub Actions workflow runs on that branch; deploys then wait for
+   it and are skipped if it fails.
+   ([GitHub autodeploys](https://docs.railway.com/guides/github-autodeploys))
+3. **Variables** (service → Variables):
+   - `DATABASE_URL`: Neon direct URL with `?sslmode=require`
+   - `JWT_SECRET`: without it the server falls back to the public dev secret
+   - `CORS_ALLOWED_ORIGINS`: see [Domains and cookies](#domains-and-cookies)
+   - `PORT=8080`: set it explicitly. Railway's docs don't say whether it
+     injects `PORT`, so don't rely on it, and point the domain at port 8080.
+   - Leave `COOKIE_SECURE` unset; it defaults to `true`, which is correct
+     because Railway serves HTTPS.
+4. **Keep it always on.** Don't enable *Serverless* (app sleeping). It also
+   wouldn't work well here: Railway decides a service is idle by watching its
+   outbound traffic, including database connections, which the sqlx pool
+   keeps open. ([app sleeping](https://docs.railway.com/reference/app-sleeping))
+5. **Spending cap:** set it as described in
+   [Cost and the spending cap](#cost-and-the-spending-cap) before the first
+   deploy.
+
+### Migrations
+
+Migrations run on startup, which is fine. Railway's `preDeployCommand` would be
+the cleaner place, but it needs a binary mode that only migrates and exits,
+which the server doesn't have yet.
+([pre-deploy](https://docs.railway.com/deployments/pre-deploy-command))
+
+### Health check
+
+Railway runs the health check only while a deploy goes live, not afterwards, so
+setting the health check path to `/health` is safe: it confirms the new
+version can reach Neon before traffic switches to it, and doesn't keep Neon
+awake. ([healthchecks](https://docs.railway.com/deployments/healthchecks))
+
+External uptime monitors are different: one calling `/health` every few minutes
+keeps Neon awake all month and uses up the Free plan's compute hours. Point
+them at a route that doesn't query the database (TUL-005 in the Tulsi Home
+repo).
+
+### `/metrics` is public
+
+Once deployed, anyone can read it. Block it at the edge (a Cloudflare rule on
+`api.<domain>/metrics`, which needs the orange cloud) or put it behind auth.
 
 ## Redis: not needed at launch
 
 Redis is optional and only holds the task cache. Refresh tokens and everything
 else about auth live in Postgres. With `REDIS_URL` unset, the server reads
-everything from Postgres, so the only difference is speed.
+everything from Postgres, so the only difference is speed. Launch without it,
+and add it only if the metrics show slow reads. If Redis goes down, the app
+falls back to Postgres quickly, so the worst case is slower responses.
 
-If Fly and Neon are in the same region, each Postgres query takes about
-1–2 ms, so a cache gains little. Launch without it, and add it only if the
-metrics show slow reads. If Redis goes down, the app falls back to Postgres
-quickly, so the worst case is slower responses.
-
-If you add Redis later, there are two ways:
-
-1. **Upstash through Fly** (`fly redis create`). It's managed, there's a free
-   tier, and the instance is reachable over Fly's private network. Upstash bills
-   per command, and each task write deletes several keys (see
-   `docs/redis-caching.md`), so writes cost several commands each.
-2. **Self-host on a Fly Machine** using the `redis:7` image. If you only use it
-   as a cache you can skip the volume, since losing it just means cache misses.
-   It's cheap, but you maintain it yourself.
+If you add it later, use Railway's Redis template in the same project. It is
+reachable over the project's private network, and it's billed for RAM like any
+service, so it counts toward the spending cap.
+([Redis](https://docs.railway.com/databases/redis))
 
 **TLS caveat:** the `redis` crate is built with only `tokio-comp` and
-`connection-manager`, so it has no TLS. A `rediss://` URL, which public Upstash
-endpoints use, won't connect. Fly's private-network Upstash URL is probably
-plain `redis://`, but that isn't confirmed. If you need TLS, add the
-`tokio-rustls-comp` feature to the `redis` dependency.
+`connection-manager`, so it has no TLS. A `rediss://` URL won't connect.
+Railway's private Redis URL is probably plain `redis://`, but that isn't
+confirmed. If you need TLS, add the `tokio-rustls-comp` feature to the `redis`
+dependency.
 
 ## Domains and cookies
 
@@ -102,12 +183,13 @@ them.
 | Frontend | API | Same origin? | Same site? |
 |---|---|---|---|
 | `app.example.com` | `api.example.com` | ❌ | ✅ cookie sent |
-| `tulsi.vercel.app` | `tulsi-api.fly.dev` | ❌ | ❌ cookie **not** sent |
-| `a.fly.dev` | `b.fly.dev` | ❌ | ❌ also not sent |
+| `tulsi.vercel.app` | `tulsi-api.up.railway.app` | ❌ | ❌ cookie **not** sent |
+| `a.up.railway.app` | `b.up.railway.app` | ❌ | ❌ also not sent |
 
-The last row surprises people. `fly.dev` and `vercel.app` are on the Public
-Suffix List, so each subdomain counts as its own site, just like two unrelated
-domains.
+The last row surprises people. Hosting domains like `vercel.app` are on the
+Public Suffix List, so each subdomain counts as its own site, just like two
+unrelated domains. Whether `up.railway.app` is on the list wasn't checked, but
+the cookie rule needs one domain you own either way.
 
 **What you'd see:** login works, because the access token travels in the
 `Authorization` header and isn't a cookie. Then after 15 minutes, or on a page
@@ -122,8 +204,9 @@ browser to send it cross-site. That has two problems:
 
 1. **Browsers block third-party cookies anyway.** Safari blocks them by default,
    Firefox isolates them per site, and Chrome lets users block them. A cookie
-   for `fly.dev` used from a page on `vercel.app` is a third-party cookie, so
-   refresh would still break for many users however the server is configured.
+   for the API's host used from a page on `vercel.app` is a third-party cookie,
+   so refresh would still break for many users however the server is
+   configured.
 2. **It weakens CSRF protection.** Right now `Strict` is what stops other sites
    from triggering `/auth/refresh` or `/auth/logout`. With `None` you'd need
    separate CSRF protection.
@@ -145,32 +228,29 @@ attribute, so it belongs to `api.example.com` only, which is what you want.
 
 Steps (swap in the real domain for `example.com`):
 
-1. **Buy the domain.** Any registrar works. Cloudflare Registrar and Porkbun
-   sell at cost with no markup and include free DNS. A `.com` costs about
-   $10/year.
-2. **Point `api.example.com` at Fly.**
-   ```sh
-   fly certs add api.example.com
-   ```
-   Fly then tells you which DNS records to create: usually a CNAME `api` →
-   `<your-app>.fly.dev`, or A/AAAA records with the IPs from `fly ips list`.
-   After adding them, run `fly certs check api.example.com` until it shows the
-   certificate as issued (Let's Encrypt, usually within a few minutes).
-   If the DNS is on Cloudflare, set the record to **"DNS only" (grey cloud)**.
-   Cloudflare's proxy can block Fly from issuing the certificate.
+1. **Buy the domain** on Cloudflare Registrar, which sells at cost and includes
+   DNS. A `.com` costs about $10/year.
+2. **Point `api.example.com` at Railway.** In the service's Settings →
+   Networking, add `api.example.com` as a custom domain with target port 8080.
+   Railway shows a **CNAME** and a **TXT** record; create both in Cloudflare
+   DNS (both are required). Railway then issues the certificate.
+   - Simplest: set the CNAME to **DNS only (grey cloud)**.
+   - If you want the orange cloud (for example to block `/metrics` at the
+     edge), set Cloudflare's SSL/TLS mode to **Full**. "Full (Strict)" doesn't
+     work with Railway, and "Flexible" causes redirect loops.
+   ([working with domains](https://docs.railway.com/networking/domains/working-with-domains),
+   [SSL troubleshooting](https://docs.railway.com/networking/troubleshooting/ssl))
 3. **Point `app.example.com` at the frontend host.** In the host's dashboard
    (Vercel, Netlify, Cloudflare Pages, etc.), add it as a custom domain and
    create the DNS record it shows you. The bare domain `example.com` works too;
    either is the same site as `api.example.com`.
-4. **Configure the backend.**
-   ```sh
-   fly secrets set CORS_ALLOWED_ORIGINS=https://app.example.com
-   ```
-   To keep local development working against the deployed API, list both
-   origins: `https://app.example.com,http://localhost:5173`.
+4. **Configure the backend.** Set the Railway variable
+   `CORS_ALLOWED_ORIGINS=https://app.example.com`. To keep local development
+   working against the deployed API, list both origins:
+   `https://app.example.com,http://localhost:5173`.
 5. **Configure the frontend.**
-   - Set the API base URL to `https://api.example.com`. Don't use the `fly.dev`
-     address, or you're cross-site again.
+   - Set the API base URL to `https://api.example.com`. Don't use the
+     `up.railway.app` address, or you're cross-site again.
    - Requests that should carry the cookie need `credentials: "include"`. That's
      at least `/auth/login`, `/auth/register`, `/auth/refresh` and
      `/auth/logout`. Setting it on all requests is simplest.
