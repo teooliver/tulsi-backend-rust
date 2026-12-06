@@ -35,7 +35,7 @@ crates/
 │                                    # task, task_history, saved_view, label)
 ├── auth/          src/lib.rs        # JWT issuance/verification, require_auth middleware, AuthUser
 ├── cache/         src/lib.rs        # RedisCache wrapper used by repositories
-├── observability/ src/lib.rs        # tracing + OTLP init, /health and /metrics handlers
+├── observability/ src/lib.rs        # tracing + OTLP init, /health, /livez and /metrics handlers
 ├── repositories/  src/lib.rs + *.rs # One *_repository.rs per resource — all SQL lives here
 │                                    #   (deps: models, cache)
 ├── api/           src/lib.rs        # build_app() + OpenAPI doc; handlers/ and routes/ submodules
@@ -82,7 +82,8 @@ Public:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/health` | Liveness check (also pings DB) |
+| GET | `/health` | Health check that also pings the DB (`503` if unreachable) |
+| GET | `/livez` | Liveness check that never touches the DB; use it for uptime monitors so they don't keep Neon awake |
 | GET | `/metrics` | Prometheus metrics |
 | GET | `/swagger-ui` | OpenAPI / Swagger UI |
 | POST | `/auth/register` | Register a new user (the only way to create one); returns an access JWT and sets the `refresh_token` cookie |

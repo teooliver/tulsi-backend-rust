@@ -30,6 +30,57 @@ These metrics are exported **only through `/metrics`** (Prometheus pull). The OT
 
 - `GET /metrics`: Prometheus text format. Scrape this.
 - `GET /health`: runs `SELECT 1`. Returns `200 ok`, or `503` when the database is unreachable.
+- `GET /livez`: returns `200 ok` without touching the database.
+
+All three are public (no JWT).
+
+### `/livez` and `/health`
+
+The two answer different questions.
+
+**`/livez`: "Is the server process running?"** It does no work: if the server
+is up and handling requests, it answers `200 ok`. It doesn't touch Postgres,
+Redis or anything else.
+
+- **What a failure means:** no answer, or a timeout, means the server is down,
+  crashed or stuck. Restarting it is the right fix.
+- **Who calls it:** things that check often, like an uptime monitor (every
+  1–5 minutes) or a host's continuous check.
+- **Why it matters here:** it's free to call. Neon can still scale to zero
+  after 5 minutes without queries, because `/livez` never wakes it.
+
+**`/health`: "Can the server actually do its job?"** It runs a query, so it
+fails if the database is unreachable: Neon is down, the password is wrong, TLS
+is broken, or the Free plan's compute hours ran out. The server is running,
+but every real request would fail.
+
+- **What a failure means:** `503` means the app is up but broken. Restarting
+  the server usually won't help, because the problem is the database or the
+  connection to it.
+- **Who calls it:** checks that run rarely and need to know the whole path
+  works. The main one is Railway's deploy check: before switching traffic to a
+  new version, Railway calls `/health`. If the new version can't reach Neon
+  (say a bad `DATABASE_URL`), the deploy stops and the old version keeps
+  running (see `docs/deployment.md`).
+- **The cost:** each call wakes Neon, so it shouldn't be called every few
+  minutes. Neon's Free plan includes 100 compute hours a month, and a check
+  that keeps it awake around the clock uses about 182.
+
+| | `/livez` | `/health` |
+|---|---|---|
+| Checks | Server process | Server **and** database |
+| Touches Postgres | No | Yes (`SELECT 1`) |
+| Wakes Neon | No | Yes |
+| Use for | Frequent checks (uptime monitors) | Rare checks (Railway's deploy check, debugging) |
+| Failure means | Server is down | Server is up, but the database is unreachable |
+
+These names follow a Kubernetes convention. "Liveness" (`livez`) means "is it
+alive, or should it be restarted?". "Readiness" (often `readyz`) means "can it
+serve traffic right now?". `/health` plays the readiness role. It keeps its
+name because it existed first and the docs and Railway's deploy check use it.
+
+`crates/api/tests/http_health_test.rs` checks the difference: with a database
+that doesn't exist, `/livez` answers `200` and `/health` answers `503`.
 
 ## Environment variables
 

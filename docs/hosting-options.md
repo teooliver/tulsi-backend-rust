@@ -476,9 +476,8 @@ Per platform:
 - **External uptime monitors** (UptimeRobot etc.) on `/health` have the same
   effect. Point them at a DB-free path or poll rarely.
 
-A DB-free route such as `/livez` that returns 200 would make this simple on any
-platform. That's a small code change in `crates/observability` and
-`crates/api/src/lib.rs`, not made here.
+Update: the server now has `/livez`, which returns 200 without touching the
+database (TUL-005). Use it for any frequent check, on any platform.
 
 ## What changes in this repo per option
 
