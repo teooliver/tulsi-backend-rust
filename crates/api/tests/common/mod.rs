@@ -80,10 +80,22 @@ pub fn test_jwt_secret() -> String {
     std::env::var("JWT_SECRET").unwrap_or_else(|_| api::DEV_JWT_SECRET.to_string())
 }
 
+/// `TEST_DATABASE_URL`, else the docker compose test Postgres over TLS,
+/// verified against the dev CA in .dev-certs/ like Neon in production.
+pub fn test_database_url() -> String {
+    std::env::var("TEST_DATABASE_URL").unwrap_or_else(|_| {
+        concat!(
+            "postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test",
+            "?sslmode=verify-full&sslrootcert=",
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../.dev-certs/ca.crt"
+        )
+        .to_string()
+    })
+}
+
 pub async fn setup_test_db() -> PgPool {
-    let database_url = std::env::var("TEST_DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test".to_string()
-    });
+    let database_url = test_database_url();
 
     // Single-connection pool + session-level advisory lock serializes every
     // test across binaries. Lock releases when the pool/connection drops at

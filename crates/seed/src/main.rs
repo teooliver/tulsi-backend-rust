@@ -112,8 +112,15 @@ const DEFAULT_COLUMNS: &[&str] = &["To Do", "In Progress", "Review", "Done"];
 
 #[tokio::main]
 async fn main() {
+    // Same local default as the server: TLS verified against .dev-certs/ca.crt.
     let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://db_user_test:12345@localhost:5432/tulsi_test_db".to_string()
+        concat!(
+            "postgres://db_user_test:12345@localhost:5432/tulsi_test_db",
+            "?sslmode=verify-full&sslrootcert=",
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../.dev-certs/ca.crt"
+        )
+        .to_string()
     });
 
     let pool = PgPoolOptions::new()
