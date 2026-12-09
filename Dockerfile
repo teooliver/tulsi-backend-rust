@@ -29,7 +29,11 @@ RUN cargo build --release && rm -rf crates/*/src
 COPY crates crates
 COPY migrations migrations
 
-RUN cargo build --release --bin server
+# COPY keeps the files' original timestamps, which can be older than the dummy
+# build above; cargo would then reuse the dummy `fn main() {}` binary. Touch the
+# sources so every crate is rebuilt from the real code.
+RUN find crates -name '*.rs' -exec touch {} + \
+    && cargo build --release --bin server
 
 # Stage 2: Runtime
 FROM debian:bookworm-slim

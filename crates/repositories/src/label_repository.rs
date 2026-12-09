@@ -95,7 +95,7 @@ impl LabelRepository {
 
         if let Some(cache) = &self.cache {
             cache
-                .delete(&[&keys::label(id), keys::LABELS_ALL])
+                .delete(&[keys::label(id).as_str(), keys::LABELS_ALL])
                 .await;
         }
 
@@ -110,7 +110,7 @@ impl LabelRepository {
 
         if let Some(cache) = &self.cache {
             cache
-                .delete(&[&keys::label(id), keys::LABELS_ALL])
+                .delete(&[keys::label(id).as_str(), keys::LABELS_ALL])
                 .await;
         }
 
