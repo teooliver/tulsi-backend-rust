@@ -6,11 +6,11 @@ set -euo pipefail
 # can write build artifacts and cache crates without sudo.
 sudo chown -R vscode:vscode /workspace/target /usr/local/cargo/registry
 
-# Pin the toolchain to match the production Dockerfile (FROM rust:1.88.0).
-# This is container-scoped via rustup and does not touch the host's toolchain.
-RUST_VERSION=1.88.0
-rustup toolchain install "$RUST_VERSION" -c rustfmt -c clippy -c rust-src
-rustup default "$RUST_VERSION"
+# Install the toolchain pinned in rust-toolchain.toml (docs/adr/0003; the Dockerfile
+# reads the same file). This is container-scoped via rustup and does not touch the host's
+# toolchain.
+cd /workspace
+rustup toolchain install
 
 # psql + jq back the debugging / curl flows documented in the README.
 sudo apt-get update

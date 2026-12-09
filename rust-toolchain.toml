@@ -1,0 +1,7 @@
+# The Rust version for this project, and the only place it is written.
+# rustup reads this file locally, in the dev container and in the Dockerfile,
+# so changing `channel` here updates all three
+# (see docs/adr/0003-rust-version-in-rust-toolchain-file.md).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "rust-src"]

@@ -1,8 +1,22 @@
 # Stage 1: Build
-# Keep this Rust version in sync with .devcontainer/post-create.sh (RUST_VERSION).
-FROM rust:1.88.0 AS builder
+#
+# The Rust version is NOT set here. It comes from rust-toolchain.toml, the one
+# place the project's Rust version is written (see
+# docs/adr/0003-rust-version-in-rust-toolchain-file.md).
+#
+# How: the base image only supplies rustup. Once rust-toolchain.toml is in the
+# working directory, rustup uses the version it names, the same way it does on
+# a developer's machine. The install gets its own layer, so Docker reuses it
+# until rust-toolchain.toml changes.
+#
+# Use a -bookworm base so the binary is built against the same glibc as the
+# runtime stage (debian:bookworm-slim) and can't fail with "GLIBC not found".
+FROM rust:1-bookworm AS builder
 
 WORKDIR /app
+
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install && rustc --version
 
 # Copy workspace + per-crate manifests first for dependency caching
 COPY Cargo.toml Cargo.lock ./
