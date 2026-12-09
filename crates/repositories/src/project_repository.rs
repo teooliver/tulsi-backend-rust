@@ -94,7 +94,7 @@ impl ProjectRepository {
 
         if let Some(cache) = &self.cache {
             let key = keys::project(id);
-            cache.delete(&[&key, keys::PROJECTS_ALL]).await;
+            cache.delete(&[key.as_str(), keys::PROJECTS_ALL]).await;
         }
 
         Ok(project)

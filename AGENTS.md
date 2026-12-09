@@ -6,7 +6,7 @@ Tulsi is a task management backend built with **Rust**, **Axum**, and **PostgreS
 
 ## Tech Stack
 
-- **Language:** Rust (edition 2024)
+- **Language:** Rust (edition 2024); the compiler version is set only in `rust-toolchain.toml`, which local builds, the dev container and the Dockerfile all read (ADR 0003)
 - **Web Framework:** Axum 0.8
 - **Database:** PostgreSQL 16 (via SQLx, runtime-checked queries — `query_as` / `query`, no compile-time macros)
 - **Migrations:** `sqlx::migrate!` against the `migrations/` directory (tracked in `_sqlx_migrations`)

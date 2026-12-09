@@ -107,7 +107,7 @@ impl UserRepository {
 
         if let Some(cache) = &self.cache {
             let key = keys::user(id);
-            cache.delete(&[&key, keys::USERS_ALL]).await;
+            cache.delete(&[key.as_str(), keys::USERS_ALL]).await;
         }
 
         Ok(user)

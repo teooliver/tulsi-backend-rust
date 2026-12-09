@@ -93,7 +93,7 @@ impl BoardRepository {
 
         if let Some(cache) = &self.cache {
             let key = keys::board(id);
-            cache.delete(&[&key, keys::BOARDS_ALL]).await;
+            cache.delete(&[key.as_str(), keys::BOARDS_ALL]).await;
         }
 
         Ok(board)
