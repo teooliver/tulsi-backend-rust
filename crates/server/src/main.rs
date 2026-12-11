@@ -1,4 +1,4 @@
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use axum::http::{HeaderValue, Method};
 use tower_http::cors::{AllowHeaders, CorsLayer};
 use cache::RedisCache;
@@ -19,11 +19,24 @@ async fn main() {
         .to_string()
     });
 
+    let connect_options: PgConnectOptions = database_url
+        .parse()
+        .expect("DATABASE_URL is not a valid Postgres URL");
+
     let pool = PgPoolOptions::new()
         .max_connections(5)
-        .connect(&database_url)
+        .connect_with(connect_options.clone())
         .await
         .expect("Failed to connect to Postgres");
+
+    // Says which database this is (local docker compose or Neon) without
+    // logging the user or password from the URL.
+    tracing::info!(
+        "Connected to Postgres at {}:{}/{}",
+        connect_options.get_host(),
+        connect_options.get_port(),
+        connect_options.get_database().unwrap_or("(default)")
+    );
 
     sqlx::migrate!("../../migrations")
         .run(&pool)
