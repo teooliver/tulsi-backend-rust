@@ -11,6 +11,7 @@ async fn setup() -> TestServer {
 #[tokio::test]
 async fn full_kanban_workflow() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     // 1. Create a board
     let board: serde_json::Value = server
@@ -45,7 +46,7 @@ async fn full_kanban_workflow() {
     // 3. Create a task in To Do
     let task: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "Implement login", "column_id": col_todo_id}))
+        .json(&json!({"project_id": project_id, "title": "Implement login", "column_id": col_todo_id}))
         .await
         .json();
     let task_id = task["id"].as_str().unwrap();
@@ -139,13 +140,14 @@ async fn cascade_delete_board_removes_columns() {
 #[tokio::test]
 async fn delete_user_nullifies_task_assignment() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let user = common::register_user(&server, "Alice", "alice@test.com").await;
     let user_id = user["id"].as_str().unwrap();
 
     let task: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "Task", "assigned_to": user_id}))
+        .json(&json!({"project_id": project_id, "title": "Task", "assigned_to": user_id}))
         .await
         .json();
     let task_id = task["id"].as_str().unwrap();
@@ -165,12 +167,12 @@ async fn delete_user_nullifies_task_assignment() {
 }
 
 #[tokio::test]
-async fn delete_project_nullifies_task_project_id() {
+async fn delete_project_with_tasks_returns_409() {
     let server = setup().await;
 
     let project: serde_json::Value = server
         .post("/projects")
-        .json(&json!({"name": "Project"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Project"}))
         .await
         .json();
     let project_id = project["id"].as_str().unwrap();
@@ -182,18 +184,20 @@ async fn delete_project_nullifies_task_project_id() {
         .json();
     let task_id = task["id"].as_str().unwrap();
 
-    // Delete project
+    server
+        .delete(&format!("/projects/{project_id}"))
+        .await
+        .assert_status(StatusCode::CONFLICT);
+
+    // The Task keeps its Project; once the Task is deleted the Project can go.
+    let task: serde_json::Value = server.get(&format!("/tasks/{task_id}")).await.json();
+    assert_eq!(task["project_id"], project_id);
+
+    server.delete(&format!("/tasks/{task_id}")).await.assert_status(StatusCode::NO_CONTENT);
     server
         .delete(&format!("/projects/{project_id}"))
         .await
         .assert_status(StatusCode::NO_CONTENT);
-
-    // Task should still exist but project_id should be null
-    let task: serde_json::Value = server
-        .get(&format!("/tasks/{task_id}"))
-        .await
-        .json();
-    assert!(task["project_id"].is_null());
 }
 
 #[tokio::test]
@@ -206,7 +210,7 @@ async fn task_with_full_associations() {
 
     let project: serde_json::Value = server
         .post("/projects")
-        .json(&json!({"name": "Project"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Project"}))
         .await
         .json();
     let project_id = project["id"].as_str().unwrap();

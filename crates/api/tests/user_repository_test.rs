@@ -153,6 +153,7 @@ async fn test_delete_user_not_found() {
 async fn test_find_tasks() {
     let pool = common::setup_test_db().await;
     let author = common::make_user(&pool).await;
+    let project = common::make_project(&pool).await;
     let user_repo = UserRepository::new(pool.clone(), None);
     let task_repo = TaskRepository::new(pool, None);
 
@@ -166,12 +167,12 @@ async fn test_find_tasks() {
             .create(author, CreateTask {
                 title: title.to_string(),
                 description: None,
-                project_id: None,
+                project_id: project,
                 assigned_to: Some(user.id),
                 column_id: None,
             })
             .await
-            .unwrap();
+            .unwrap().unwrap();
     }
 
     let tasks = user_repo.find_tasks(user.id).await.unwrap();

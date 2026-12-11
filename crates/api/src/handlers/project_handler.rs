@@ -8,9 +8,19 @@ use axum::{
 };
 use uuid::Uuid;
 
-use models::project::{CreateProject, Project, UpdateProject};
+use models::project::{CreateProject, Project, UpdateProject, is_valid_prefix};
 use models::task::Task;
-use repositories::project_repository::ProjectRepository;
+use repositories::project_repository::{
+    DeleteProjectOutcome, ProjectRepository, UpdateProjectOutcome,
+};
+
+/// A unique violation on `projects.prefix` means another Project has it.
+fn map_prefix_error(e: sqlx::Error) -> StatusCode {
+    match &e {
+        sqlx::Error::Database(db) if db.is_unique_violation() => StatusCode::CONFLICT,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
 
 #[utoipa::path(
     get,
@@ -58,6 +68,8 @@ pub async fn get_project(
     request_body = CreateProject,
     responses(
         (status = 201, description = "Project created", body = Project),
+        (status = 409, description = "Another Project already has this prefix"),
+        (status = 422, description = "Invalid or reserved prefix"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Projects"
@@ -66,10 +78,14 @@ pub async fn create_project(
     State(repo): State<Arc<ProjectRepository>>,
     Json(input): Json<CreateProject>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    if !is_valid_prefix(&input.prefix) {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
     repo.create(input)
         .await
         .map(|project| (StatusCode::CREATED, Json(project)))
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(map_prefix_error)
 }
 
 #[utoipa::path(
@@ -80,6 +96,8 @@ pub async fn create_project(
     responses(
         (status = 200, description = "Project updated", body = Project),
         (status = 404, description = "Project not found"),
+        (status = 409, description = "Prefix taken by another Project, or this Project already has Tasks"),
+        (status = 422, description = "Invalid or reserved prefix"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Projects"
@@ -89,10 +107,15 @@ pub async fn update_project(
     Path(id): Path<Uuid>,
     Json(input): Json<UpdateProject>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    if input.prefix.as_deref().is_some_and(|prefix| !is_valid_prefix(prefix)) {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
     match repo.update(id, input).await {
-        Ok(Some(project)) => Ok(Json(project)),
-        Ok(None) => Err(StatusCode::NOT_FOUND),
-        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+        Ok(UpdateProjectOutcome::Updated(project)) => Ok(Json(project)),
+        Ok(UpdateProjectOutcome::NotFound) => Err(StatusCode::NOT_FOUND),
+        Ok(UpdateProjectOutcome::HasTasks) => Err(StatusCode::CONFLICT),
+        Err(e) => Err(map_prefix_error(e)),
     }
 }
 
@@ -103,6 +126,7 @@ pub async fn update_project(
     responses(
         (status = 204, description = "Project deleted"),
         (status = 404, description = "Project not found"),
+        (status = 409, description = "Project still has Tasks; move or delete them first"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Projects"
@@ -112,8 +136,9 @@ pub async fn delete_project(
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, StatusCode> {
     match repo.delete(id).await {
-        Ok(true) => Ok(StatusCode::NO_CONTENT),
-        Ok(false) => Err(StatusCode::NOT_FOUND),
+        Ok(DeleteProjectOutcome::Deleted) => Ok(StatusCode::NO_CONTENT),
+        Ok(DeleteProjectOutcome::NotFound) => Err(StatusCode::NOT_FOUND),
+        Ok(DeleteProjectOutcome::HasTasks) => Err(StatusCode::CONFLICT),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }

@@ -12,10 +12,11 @@ async fn setup() -> TestServer {
 #[tokio::test]
 async fn create_task_returns_201_with_body() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let response = server
         .post("/tasks")
-        .json(&json!({"title": "My task"}))
+        .json(&json!({"project_id": project_id, "title": "My task"}))
         .await;
 
     response.assert_status(StatusCode::CREATED);
@@ -29,10 +30,11 @@ async fn create_task_returns_201_with_body() {
 #[tokio::test]
 async fn create_task_with_all_fields() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let response = server
         .post("/tasks")
-        .json(&json!({
+        .json(&json!({"project_id": project_id, 
             "title": "Full task",
             "description": "A detailed description"
         }))
@@ -58,14 +60,15 @@ async fn list_tasks_returns_200_with_empty_array() {
 #[tokio::test]
 async fn list_tasks_returns_created_tasks() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     server
         .post("/tasks")
-        .json(&json!({"title": "Task 1"}))
+        .json(&json!({"project_id": project_id, "title": "Task 1"}))
         .await;
     server
         .post("/tasks")
-        .json(&json!({"title": "Task 2"}))
+        .json(&json!({"project_id": project_id, "title": "Task 2"}))
         .await;
 
     let response = server.get("/tasks").await;
@@ -78,10 +81,11 @@ async fn list_tasks_returns_created_tasks() {
 #[tokio::test]
 async fn get_task_by_id_returns_200() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let created: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "Find me"}))
+        .json(&json!({"project_id": project_id, "title": "Find me"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -116,10 +120,11 @@ async fn get_task_invalid_uuid_returns_400() {
 #[tokio::test]
 async fn update_task_returns_200() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let created: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "Original"}))
+        .json(&json!({"project_id": project_id, "title": "Original"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -137,10 +142,11 @@ async fn update_task_returns_200() {
 #[tokio::test]
 async fn update_task_partial_fields() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let created: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "Original", "description": "Keep me"}))
+        .json(&json!({"project_id": project_id, "title": "Original", "description": "Keep me"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -172,10 +178,11 @@ async fn update_task_not_found_returns_404() {
 #[tokio::test]
 async fn delete_task_returns_204() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let created: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "Delete me"}))
+        .json(&json!({"project_id": project_id, "title": "Delete me"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -204,8 +211,9 @@ async fn delete_task_not_found_returns_404() {
 #[tokio::test]
 async fn create_task_missing_title_returns_422() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
-    let response = server.post("/tasks").json(&json!({})).await;
+    let response = server.post("/tasks").json(&json!({"project_id": project_id})).await;
 
     response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
 }
@@ -232,12 +240,13 @@ async fn current_user_id(server: &TestServer) -> String {
 #[tokio::test]
 async fn create_task_sets_author_to_current_user() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
     let me = current_user_id(&server).await;
 
     // A client-supplied author is ignored.
     let response = server
         .post("/tasks")
-        .json(&json!({"title": "My task", "author": Uuid::new_v4()}))
+        .json(&json!({"project_id": project_id, "title": "My task", "author": Uuid::new_v4()}))
         .await;
 
     response.assert_status(StatusCode::CREATED);
@@ -248,11 +257,12 @@ async fn create_task_sets_author_to_current_user() {
 #[tokio::test]
 async fn update_task_cannot_change_author() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
     let me = current_user_id(&server).await;
 
     let created: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "My task"}))
+        .json(&json!({"project_id": project_id, "title": "My task"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -268,7 +278,12 @@ async fn update_task_cannot_change_author() {
     assert_eq!(body["author"], me);
 }
 
-async fn create_and_delete_task(server: &TestServer, body: serde_json::Value) -> String {
+/// Creates a Task from `body` (in a new Project unless it names one) and
+/// deletes it.
+async fn create_and_delete_task(server: &TestServer, mut body: serde_json::Value) -> String {
+    if body.get("project_id").is_none() {
+        body["project_id"] = json!(common::create_project(server).await);
+    }
     let created: serde_json::Value = server.post("/tasks").json(&body).await.json();
     let id = created["id"].as_str().unwrap().to_string();
     server
@@ -308,7 +323,7 @@ async fn deleted_task_disappears_from_every_list() {
         .await
         .json();
     let column_id = column["id"].as_str().unwrap();
-    let project: serde_json::Value = server.post("/projects").json(&json!({"name": "P"})).await.json();
+    let project: serde_json::Value = server.post("/projects").json(&json!({"name": "P", "prefix": "PP"})).await.json();
     let project_id = project["id"].as_str().unwrap();
     let view: serde_json::Value = server
         .post("/saved-views")
@@ -364,10 +379,11 @@ async fn deleted_task_cannot_be_moved() {
 #[tokio::test]
 async fn deleted_task_keeps_its_history() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let created: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "Before"}))
+        .json(&json!({"project_id": project_id, "title": "Before"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -392,10 +408,11 @@ async fn deleted_task_keeps_its_history() {
 #[tokio::test]
 async fn deleted_task_labels_are_hidden_and_frozen() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let label: serde_json::Value = server.post("/labels").json(&json!({"name": "urgent"})).await.json();
     let label_id = label["id"].as_str().unwrap();
-    let created: serde_json::Value = server.post("/tasks").json(&json!({"title": "T"})).await.json();
+    let created: serde_json::Value = server.post("/tasks").json(&json!({"project_id": project_id, "title": "T"})).await.json();
     let id = created["id"].as_str().unwrap();
     server
         .post(&format!("/tasks/{id}/labels/{label_id}"))
@@ -422,11 +439,12 @@ async fn deleted_task_labels_are_hidden_and_frozen() {
 #[tokio::test]
 async fn creating_a_task_records_task_created() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
     let me = current_user_id(&server).await;
 
     let created: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "New"}))
+        .json(&json!({"project_id": project_id, "title": "New"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -461,10 +479,11 @@ async fn deleting_a_task_records_task_deleted() {
 #[tokio::test]
 async fn history_can_be_filtered_by_task_created() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
 
     let created: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "Before"}))
+        .json(&json!({"project_id": project_id, "title": "Before"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -481,4 +500,112 @@ async fn history_can_be_filtered_by_task_created() {
     let history: Vec<serde_json::Value> = response.json();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0]["event_type"], "TaskCreated");
+}
+
+// ── Task References ──────────────────────────────────────────────────────────
+
+async fn project_with_prefix(server: &TestServer, prefix: &str) -> String {
+    let project: serde_json::Value = server
+        .post("/projects")
+        .json(&json!({"name": prefix, "prefix": prefix}))
+        .await
+        .json();
+    project["id"].as_str().unwrap().to_string()
+}
+
+async fn create_in(server: &TestServer, project_id: &str, title: &str) -> serde_json::Value {
+    let response = server
+        .post("/tasks")
+        .json(&json!({"title": title, "project_id": project_id}))
+        .await;
+    response.assert_status(StatusCode::CREATED);
+    response.json()
+}
+
+#[tokio::test]
+async fn created_tasks_get_counting_references_per_project() {
+    let server = setup().await;
+    let web = project_with_prefix(&server, "WEB").await;
+    let api = project_with_prefix(&server, "API").await;
+
+    let first = create_in(&server, &web, "One").await;
+    let second = create_in(&server, &web, "Two").await;
+    let other = create_in(&server, &api, "Other").await;
+
+    assert_eq!(first["reference"], "WEB-1");
+    assert_eq!(first["reference_number"], 1);
+    assert_eq!(second["reference"], "WEB-2");
+    assert_eq!(other["reference"], "API-1");
+}
+
+#[tokio::test]
+async fn get_task_by_reference_returns_200() {
+    let server = setup().await;
+    let web = project_with_prefix(&server, "WEB").await;
+    let task = create_in(&server, &web, "Find me").await;
+
+    for reference in ["WEB-1", "web-1"] {
+        let response = server.get(&format!("/tasks/by-reference/{reference}")).await;
+        response.assert_status_ok();
+        let body: serde_json::Value = response.json();
+        assert_eq!(body["id"], task["id"]);
+    }
+}
+
+#[tokio::test]
+async fn get_task_by_unknown_reference_returns_404() {
+    let server = setup().await;
+
+    for reference in ["WEB-1", "nonsense"] {
+        server
+            .get(&format!("/tasks/by-reference/{reference}"))
+            .await
+            .assert_status(StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
+async fn deleted_task_reference_is_not_found_and_not_reused() {
+    let server = setup().await;
+    let web = project_with_prefix(&server, "WEB").await;
+    let doomed = create_in(&server, &web, "Doomed").await;
+    server
+        .delete(&format!("/tasks/{}", doomed["id"].as_str().unwrap()))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    server.get("/tasks/by-reference/WEB-1").await.assert_status(StatusCode::NOT_FOUND);
+    let next = create_in(&server, &web, "Next").await;
+    assert_eq!(next["reference"], "WEB-2");
+}
+
+#[tokio::test]
+async fn reference_survives_project_change_and_move() {
+    let server = setup().await;
+    let web = project_with_prefix(&server, "WEB").await;
+    let api = project_with_prefix(&server, "API").await;
+    let board: serde_json::Value = server.post("/boards").json(&json!({"name": "B"})).await.json();
+    let column: serde_json::Value = server
+        .post(&format!("/boards/{}/columns", board["id"].as_str().unwrap()))
+        .json(&json!({"name": "Doing"}))
+        .await
+        .json();
+    let task = create_in(&server, &web, "Wanderer").await;
+    let id = task["id"].as_str().unwrap();
+
+    server
+        .put(&format!("/tasks/{id}"))
+        .json(&json!({"project_id": api}))
+        .await
+        .assert_status_ok();
+    let moved: serde_json::Value = server
+        .put(&format!("/tasks/{id}/move"))
+        .json(&json!({"column_id": column["id"]}))
+        .await
+        .json();
+
+    assert_eq!(moved["project_id"], api.as_str());
+    assert_eq!(moved["reference"], "WEB-1");
+    let found: serde_json::Value = server.get("/tasks/by-reference/WEB-1").await.json();
+    assert_eq!(found["id"], id);
 }

@@ -10,6 +10,7 @@ struct Repos {
     labels: LabelRepository,
     tasks: TaskRepository,
     author: Uuid,
+    project: Uuid,
 }
 
 async fn setup() -> Repos {
@@ -18,6 +19,7 @@ async fn setup() -> Repos {
         labels: LabelRepository::new(pool.clone(), None),
         tasks: TaskRepository::new(pool.clone(), None),
         author: common::make_user(&pool).await,
+        project: common::make_project(&pool).await,
     }
 }
 
@@ -30,12 +32,12 @@ async fn make_task(r: &Repos, title: &str) -> Uuid {
         .create(r.author, CreateTask {
             title: title.to_string(),
             description: None,
-            project_id: None,
+            project_id: r.project,
             assigned_to: None,
             column_id: None,
         })
         .await
-        .unwrap()
+        .unwrap().unwrap()
         .id
 }
 

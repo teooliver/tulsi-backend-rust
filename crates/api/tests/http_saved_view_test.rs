@@ -229,6 +229,12 @@ async fn delete_saved_view_returns_204() {
 async fn execute_saved_view_returns_matching_tasks() {
     let server = setup().await;
     let (token, user_id) = register(&server).await;
+    let project: serde_json::Value = server
+        .post("/projects")
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
+        .json(&json!({"name": "P", "prefix": "PP"}))
+        .await
+        .json();
 
     // Create a task authored by this user via the API (sets author from JWT)
     server
@@ -237,7 +243,7 @@ async fn execute_saved_view_returns_matching_tasks() {
             axum::http::header::AUTHORIZATION,
             bearer(&token),
         )
-        .json(&json!({"title": "My task"}))
+        .json(&json!({"title": "My task", "project_id": project["id"]}))
         .await
         .assert_status(StatusCode::CREATED);
 
@@ -249,7 +255,7 @@ async fn execute_saved_view_returns_matching_tasks() {
             axum::http::header::AUTHORIZATION,
             bearer(&token),
         )
-        .json(&json!({"title": "Also mine"}))
+        .json(&json!({"title": "Also mine", "project_id": project["id"]}))
         .await;
 
     // Saved View filtering by author = current user
@@ -287,6 +293,12 @@ async fn execute_saved_view_returns_matching_tasks() {
 async fn execute_saved_view_empty_filters_returns_all_tasks() {
     let server = setup().await;
     let (token, _) = register(&server).await;
+    let project: serde_json::Value = server
+        .post("/projects")
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
+        .json(&json!({"name": "P", "prefix": "PP"}))
+        .await
+        .json();
 
     for title in ["T1", "T2", "T3"] {
         server
@@ -295,7 +307,7 @@ async fn execute_saved_view_empty_filters_returns_all_tasks() {
                 axum::http::header::AUTHORIZATION,
                 bearer(&token),
             )
-            .json(&json!({"title": title}))
+            .json(&json!({"title": title, "project_id": project["id"]}))
             .await;
     }
 

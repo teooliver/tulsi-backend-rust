@@ -55,11 +55,34 @@ pub async fn get_task(
 }
 
 #[utoipa::path(
+    get,
+    path = "/tasks/by-reference/{reference}",
+    params(("reference" = String, Path, description = "Task Reference, e.g. `WEB-42` (case-insensitive)")),
+    responses(
+        (status = 200, description = "Task found", body = Task),
+        (status = 404, description = "Task not found"),
+        (status = 500, description = "Internal server error")
+    ),
+    tag = "Tasks"
+)]
+pub async fn get_task_by_reference(
+    State(repo): State<Arc<TaskRepository>>,
+    Path(reference): Path<String>,
+) -> Result<impl IntoResponse, StatusCode> {
+    match repo.find_by_reference(&reference.to_ascii_uppercase()).await {
+        Ok(Some(task)) => Ok(Json(task)),
+        Ok(None) => Err(StatusCode::NOT_FOUND),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+#[utoipa::path(
     post,
     path = "/tasks",
     request_body = CreateTask,
     responses(
         (status = 201, description = "Task created", body = Task),
+        (status = 422, description = "Missing `project_id`, or no such Project"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Tasks"
@@ -70,10 +93,11 @@ pub async fn create_task(
     Extension(history_repo): Extension<Arc<TaskHistoryRepository>>,
     Json(input): Json<CreateTask>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let task = repo
-        .create(auth_user.user_id, input)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let task = match repo.create(auth_user.user_id, input).await {
+        Ok(Some(task)) => task,
+        Ok(None) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
+        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+    };
 
     if let Err(e) = history_repo
         .record(

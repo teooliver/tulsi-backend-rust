@@ -19,6 +19,10 @@ pub fn task_routes(repo: Arc<TaskRepository>) -> Router {
                 .delete(task_handler::delete_task),
         )
         .route(
+            "/tasks/by-reference/{reference}",
+            get(task_handler::get_task_by_reference),
+        )
+        .route(
             "/tasks/{id}/history",
             get(task_history_handler::get_task_history),
         )
