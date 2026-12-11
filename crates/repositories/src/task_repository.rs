@@ -56,9 +56,36 @@ impl TaskRepository {
         Ok(task)
     }
 
-    pub async fn create(&self, author: Uuid, input: CreateTask) -> Result<Task, sqlx::Error> {
+    /// Looks a Task up by its Task Reference (`WEB-42`). Not cached: the
+    /// result would be one more copy of the Task to invalidate on every write.
+    pub async fn find_by_reference(&self, reference: &str) -> Result<Option<Task>, sqlx::Error> {
+        sqlx::query_as::<_, Task>("SELECT * FROM tasks WHERE reference = $1 AND deleted_at IS NULL")
+            .bind(reference)
+            .fetch_optional(&self.pool)
+            .await
+    }
+
+    /// Creates a Task with the next Task Reference of its Project's prefix.
+    /// Returns `None` if the Project doesn't exist.
+    ///
+    /// One statement: the counter upsert row-locks the prefix's counter, so
+    /// concurrent creates get distinct numbers, and `FOR KEY SHARE` keeps the
+    /// Project from being deleted meanwhile. A rolled-back insert leaves a gap.
+    pub async fn create(&self, author: Uuid, input: CreateTask) -> Result<Option<Task>, sqlx::Error> {
         let task = sqlx::query_as::<_, Task>(
-            "INSERT INTO tasks (title, description, project_id, author, assigned_to, column_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *",
+            "WITH project AS (
+                SELECT prefix FROM projects WHERE id = $3 FOR KEY SHARE
+            ), counter AS (
+                INSERT INTO task_reference_counters (prefix, last_number)
+                SELECT prefix, 1 FROM project
+                ON CONFLICT (prefix) DO UPDATE
+                    SET last_number = task_reference_counters.last_number + 1
+                RETURNING prefix, last_number
+            )
+            INSERT INTO tasks (title, description, project_id, author, assigned_to, column_id,
+                               reference_prefix, reference_number)
+            SELECT $1, $2, $3, $4, $5, $6, counter.prefix, counter.last_number FROM counter
+            RETURNING *",
         )
         .bind(&input.title)
         .bind(input.description.unwrap_or_default())
@@ -66,11 +93,11 @@ impl TaskRepository {
         .bind(author)
         .bind(input.assigned_to)
         .bind(input.column_id)
-        .fetch_one(&self.pool)
+        .fetch_optional(&self.pool)
         .await?;
 
-        if let Some(cache) = &self.cache {
-            cache.delete(&TaskPlacement::from(&task).keys()).await;
+        if let (Some(cache), Some(task)) = (&self.cache, &task) {
+            cache.delete(&TaskPlacement::from(task).keys()).await;
         }
 
         Ok(task)

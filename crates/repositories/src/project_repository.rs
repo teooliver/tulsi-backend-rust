@@ -5,7 +5,26 @@ use cache::RedisCache;
 use models::project::{CreateProject, Project, UpdateProject};
 use models::task::Task;
 
-use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::cache_keys as keys;
+
+/// The outcome of [`ProjectRepository::update`].
+#[derive(Debug)]
+pub enum UpdateProjectOutcome {
+    Updated(Project),
+    NotFound,
+    /// A new prefix was asked for, but the Project already has Tasks.
+    HasTasks,
+}
+
+/// The outcome of [`ProjectRepository::delete`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeleteProjectOutcome {
+    Deleted,
+    NotFound,
+    /// The Project still has Tasks; every Task needs a Project, so they must
+    /// be moved to another Project or deleted first.
+    HasTasks,
+}
 
 pub struct ProjectRepository {
     pool: PgPool,
@@ -59,9 +78,10 @@ impl ProjectRepository {
 
     pub async fn create(&self, input: CreateProject) -> Result<Project, sqlx::Error> {
         let project = sqlx::query_as::<_, Project>(
-            "INSERT INTO projects (name, description) VALUES ($1, $2) RETURNING *",
+            "INSERT INTO projects (name, prefix, description) VALUES ($1, $2, $3) RETURNING *",
         )
         .bind(&input.name)
+        .bind(&input.prefix)
         .bind(input.description.unwrap_or_default())
         .fetch_one(&self.pool)
         .await?;
@@ -73,15 +93,43 @@ impl ProjectRepository {
         Ok(project)
     }
 
+    /// Updates a Project. A new prefix is only accepted while the Project has
+    /// no Tasks, Deleted ones included: their Task References use the current
+    /// prefix. Sending the current prefix again is not a change.
     pub async fn update(
         &self,
         id: Uuid,
         input: UpdateProject,
-    ) -> Result<Option<Project>, sqlx::Error> {
+    ) -> Result<UpdateProjectOutcome, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+
+        // Lock the project: a Task being created in it waits (its insert reads
+        // the prefix with FOR KEY SHARE) and then sees the new prefix.
+        let current: Option<(String,)> =
+            sqlx::query_as("SELECT prefix FROM projects WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let Some((current_prefix,)) = current else {
+            return Ok(UpdateProjectOutcome::NotFound);
+        };
+
+        if input.prefix.as_ref().is_some_and(|prefix| *prefix != current_prefix) {
+            let (has_tasks,): (bool,) =
+                sqlx::query_as("SELECT EXISTS (SELECT 1 FROM tasks WHERE project_id = $1)")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if has_tasks {
+                return Ok(UpdateProjectOutcome::HasTasks);
+            }
+        }
+
         let project = sqlx::query_as::<_, Project>(
             "UPDATE projects SET
                 name = COALESCE($2, name),
                 description = COALESCE($3, description),
+                prefix = COALESCE($4, prefix),
                 updated_at = NOW()
             WHERE id = $1
             RETURNING *",
@@ -89,37 +137,44 @@ impl ProjectRepository {
         .bind(id)
         .bind(&input.name)
         .bind(&input.description)
-        .fetch_optional(&self.pool)
+        .bind(&input.prefix)
+        .fetch_one(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         if let Some(cache) = &self.cache {
             let key = keys::project(id);
             cache.delete(&[key.as_str(), keys::PROJECTS_ALL]).await;
         }
 
-        Ok(project)
+        Ok(UpdateProjectOutcome::Updated(project))
     }
 
-    pub async fn delete(&self, id: Uuid) -> Result<bool, sqlx::Error> {
+    /// Deletes a Project that has no Tasks left. Its Deleted Tasks lose their
+    /// `project_id` (ON DELETE SET NULL) but keep their Task Reference.
+    pub async fn delete(&self, id: Uuid) -> Result<DeleteProjectOutcome, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
-        // Its tasks get `project_id = NULL` (ON DELETE SET NULL). Lock the
-        // project so no task joins it meanwhile, and collect their cache keys.
+        // Lock the project so no task joins it between the check and the delete.
         let project_exists: Option<(Uuid,)> =
             sqlx::query_as("SELECT id FROM projects WHERE id = $1 FOR UPDATE")
                 .bind(id)
                 .fetch_optional(&mut *tx)
                 .await?;
         if project_exists.is_none() {
-            return Ok(false);
+            return Ok(DeleteProjectOutcome::NotFound);
         }
 
-        let tasks = sqlx::query_as::<_, TaskPlacement>(&format!(
-            "SELECT {TASK_PLACEMENT_COLUMNS} FROM tasks WHERE project_id = $1 AND deleted_at IS NULL"
-        ))
+        let (has_tasks,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM tasks WHERE project_id = $1 AND deleted_at IS NULL)",
+        )
         .bind(id)
-        .fetch_all(&mut *tx)
+        .fetch_one(&mut *tx)
         .await?;
+        if has_tasks {
+            return Ok(DeleteProjectOutcome::HasTasks);
+        }
 
         sqlx::query("DELETE FROM projects WHERE id = $1")
             .bind(id)
@@ -128,15 +183,14 @@ impl ProjectRepository {
 
         tx.commit().await?;
 
+        // No live task was in the project, so no cached task changed.
         if let Some(cache) = &self.cache {
-            let mut stale_keys = task_keys(&tasks);
-            stale_keys.push(keys::project(id));
-            stale_keys.push(keys::PROJECTS_ALL.to_string());
-            stale_keys.push(keys::project_tasks(id));
-            cache.delete(&stale_keys).await;
+            let key = keys::project(id);
+            let tasks_key = keys::project_tasks(id);
+            cache.delete(&[key.as_str(), keys::PROJECTS_ALL, tasks_key.as_str()]).await;
         }
 
-        Ok(true)
+        Ok(DeleteProjectOutcome::Deleted)
     }
 
     pub async fn find_tasks(&self, project_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {

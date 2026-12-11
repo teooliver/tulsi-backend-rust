@@ -172,18 +172,19 @@ async fn list_user_tasks_not_found_returns_404() {
 async fn list_user_tasks_returns_assigned_tasks() {
     // Creating tasks needs a real user: the Author is a foreign key to users.
     let server = common::authed_server().await;
+    let project_id = common::create_project(&server).await;
 
     let user = common::register_user(&server, "Alice", "alice@test.com").await;
     let user_id = user["id"].as_str().unwrap();
 
     server
         .post("/tasks")
-        .json(&json!({"title": "Alice's task", "assigned_to": user_id}))
+        .json(&json!({"project_id": project_id, "title": "Alice's task", "assigned_to": user_id}))
         .await;
     // Create a task NOT assigned to this user
     server
         .post("/tasks")
-        .json(&json!({"title": "Unassigned task"}))
+        .json(&json!({"project_id": project_id, "title": "Unassigned task"}))
         .await;
 
     let response = server.get(&format!("/users/{user_id}/tasks")).await;
@@ -200,6 +201,13 @@ async fn deleting_a_user_keeps_their_task_history() {
     let server = TestServer::new(common::setup_test_app().await);
     let alice = common::auth_token(&server).await;
     let admin = common::auth_token(&server).await;
+    let project: serde_json::Value = server
+        .post("/projects")
+        .authorization_bearer(&alice)
+        .json(&json!({"name": "P", "prefix": "PP"}))
+        .await
+        .json();
+    let project_id = &project["id"];
 
     let alice_id = server
         .get("/auth/me")
@@ -212,7 +220,7 @@ async fn deleting_a_user_keeps_their_task_history() {
     let task: serde_json::Value = server
         .post("/tasks")
         .authorization_bearer(&alice)
-        .json(&json!({"title": "Alice's task"}))
+        .json(&json!({"project_id": project_id, "title": "Alice's task"}))
         .await
         .json();
     let task_id = task["id"].as_str().unwrap();

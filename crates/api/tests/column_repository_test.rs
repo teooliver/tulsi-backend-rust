@@ -241,6 +241,7 @@ async fn test_delete_column_not_found() {
 async fn test_find_tasks_in_column() {
     let (repo, board_repo, pool) = setup().await;
     let author = common::make_user(&pool).await;
+    let project = common::make_project(&pool).await;
     let task_repo = TaskRepository::new(pool, None);
     let board_id = create_test_board(&board_repo).await;
 
@@ -260,12 +261,12 @@ async fn test_find_tasks_in_column() {
             .create(author, CreateTask {
                 title: title.to_string(),
                 description: None,
-                project_id: None,
+                project_id: project,
                 assigned_to: None,
                 column_id: Some(column.id),
             })
             .await
-            .unwrap();
+            .unwrap().unwrap();
     }
 
     let tasks = repo.find_tasks(column.id).await.unwrap();
@@ -276,6 +277,7 @@ async fn test_find_tasks_in_column() {
 async fn test_move_task_to_column() {
     let (repo, board_repo, pool) = setup().await;
     let author = common::make_user(&pool).await;
+    let project = common::make_project(&pool).await;
     let task_repo = TaskRepository::new(pool, None);
     let board_id = create_test_board(&board_repo).await;
 
@@ -305,12 +307,12 @@ async fn test_move_task_to_column() {
         .create(author, CreateTask {
             title: "Move me".to_string(),
             description: None,
-            project_id: None,
+            project_id: project,
             assigned_to: None,
             column_id: Some(col_todo.id),
         })
         .await
-        .unwrap();
+        .unwrap().unwrap();
 
     assert_eq!(task.column_id, Some(col_todo.id));
 

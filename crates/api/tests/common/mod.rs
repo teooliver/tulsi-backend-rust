@@ -119,7 +119,7 @@ pub async fn setup_test_db() -> PgPool {
 
     // Clean data before each test (CASCADE handles dependent tables like saved_views, task_history, task_labels)
     sqlx::raw_sql(
-        "TRUNCATE tasks, columns, projects, boards, users, saved_views, labels, refresh_tokens RESTART IDENTITY CASCADE",
+        "TRUNCATE tasks, columns, projects, boards, users, saved_views, labels, refresh_tokens, task_reference_counters RESTART IDENTITY CASCADE",
     )
     .execute(&pool)
     .await
@@ -140,6 +140,40 @@ pub async fn make_user(pool: &PgPool) -> Uuid {
             .await
             .expect("Failed to create test user");
     row.0
+}
+
+/// A Project prefix that is unique within a test: `P` plus four hex digits.
+#[allow(dead_code)]
+pub fn unique_prefix() -> String {
+    format!("P{}", &Uuid::new_v4().simple().to_string()[..4]).to_ascii_uppercase()
+}
+
+/// Inserts a Project directly and returns its id. Every Task needs a Project
+/// (its prefix starts the Task Reference), so use it wherever a test creates
+/// a Task through a repository.
+#[allow(dead_code)]
+pub async fn make_project(pool: &PgPool) -> Uuid {
+    let row: (Uuid,) = sqlx::query_as(
+        "INSERT INTO projects (name, prefix) VALUES ('Test Project', $1) RETURNING id",
+    )
+    .bind(unique_prefix())
+    .fetch_one(pool)
+    .await
+    .expect("Failed to create test project");
+    row.0
+}
+
+/// Creates a Project through `POST /projects` and returns its id. Use it in
+/// HTTP tests before `POST /tasks`, which requires a `project_id`.
+#[allow(dead_code)]
+pub async fn create_project(server: &TestServer) -> String {
+    let response = server
+        .post("/projects")
+        .json(&serde_json::json!({"name": "Test Project", "prefix": unique_prefix()}))
+        .await;
+    response.assert_status(axum::http::StatusCode::CREATED);
+    let body: serde_json::Value = response.json();
+    body["id"].as_str().unwrap().to_string()
 }
 
 /// Registers a new user and returns their JWT token. Each call uses a unique email.

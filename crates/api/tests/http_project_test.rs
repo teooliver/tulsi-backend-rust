@@ -15,7 +15,7 @@ async fn create_project_returns_201_with_body() {
 
     let response = server
         .post("/projects")
-        .json(&json!({"name": "My Project"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "My Project"}))
         .await;
 
     response.assert_status(StatusCode::CREATED);
@@ -31,7 +31,7 @@ async fn create_project_with_description() {
 
     let response = server
         .post("/projects")
-        .json(&json!({"name": "Project", "description": "Details here"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Project", "description": "Details here"}))
         .await;
 
     response.assert_status(StatusCode::CREATED);
@@ -56,11 +56,11 @@ async fn list_projects_returns_created_projects() {
 
     server
         .post("/projects")
-        .json(&json!({"name": "Project 1"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Project 1"}))
         .await;
     server
         .post("/projects")
-        .json(&json!({"name": "Project 2"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Project 2"}))
         .await;
 
     let response = server.get("/projects").await;
@@ -76,7 +76,7 @@ async fn get_project_by_id_returns_200() {
 
     let created: serde_json::Value = server
         .post("/projects")
-        .json(&json!({"name": "Find me"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Find me"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -113,7 +113,7 @@ async fn update_project_returns_200() {
 
     let created: serde_json::Value = server
         .post("/projects")
-        .json(&json!({"name": "Original"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Original"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -134,7 +134,7 @@ async fn update_project_partial_fields() {
 
     let created: serde_json::Value = server
         .post("/projects")
-        .json(&json!({"name": "Project", "description": "Keep me"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Project", "description": "Keep me"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -169,7 +169,7 @@ async fn delete_project_returns_204() {
 
     let created: serde_json::Value = server
         .post("/projects")
-        .json(&json!({"name": "Delete me"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Delete me"}))
         .await
         .json();
     let id = created["id"].as_str().unwrap();
@@ -209,7 +209,7 @@ async fn list_project_tasks_returns_empty_for_new_project() {
 
     let project: serde_json::Value = server
         .post("/projects")
-        .json(&json!({"name": "Project"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Project"}))
         .await
         .json();
     let project_id = project["id"].as_str().unwrap();
@@ -240,7 +240,7 @@ async fn list_project_tasks_returns_assigned_tasks() {
 
     let project: serde_json::Value = server
         .post("/projects")
-        .json(&json!({"name": "Project"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Project"}))
         .await
         .json();
     let project_id = project["id"].as_str().unwrap();
@@ -249,10 +249,11 @@ async fn list_project_tasks_returns_assigned_tasks() {
         .post("/tasks")
         .json(&json!({"title": "Task in project", "project_id": project_id}))
         .await;
-    // Create a task NOT in this project
+    // Create a task in another project
+    let other_project_id = common::create_project(&server).await;
     server
         .post("/tasks")
-        .json(&json!({"title": "Unrelated task"}))
+        .json(&json!({"title": "Unrelated task", "project_id": other_project_id}))
         .await;
 
     let response = server
@@ -263,4 +264,137 @@ async fn list_project_tasks_returns_assigned_tasks() {
     let body: Vec<serde_json::Value> = response.json();
     assert_eq!(body.len(), 1);
     assert_eq!(body[0]["title"], "Task in project");
+}
+
+// ── Prefixes ─────────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn create_project_returns_prefix() {
+    let server = setup().await;
+
+    let response = server
+        .post("/projects")
+        .json(&json!({"name": "Website", "prefix": "WEB"}))
+        .await;
+
+    response.assert_status(StatusCode::CREATED);
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["prefix"], "WEB");
+}
+
+#[tokio::test]
+async fn create_project_without_prefix_returns_422() {
+    let server = setup().await;
+
+    let response = server.post("/projects").json(&json!({"name": "Website"})).await;
+
+    response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn create_project_with_invalid_prefix_returns_422() {
+    let server = setup().await;
+
+    for prefix in ["W", "web", "TOOLONG", "1AB", "W-B", "TUL"] {
+        let response = server
+            .post("/projects")
+            .json(&json!({"name": "Website", "prefix": prefix}))
+            .await;
+        response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+}
+
+#[tokio::test]
+async fn create_project_with_taken_prefix_returns_409() {
+    let server = setup().await;
+    server
+        .post("/projects")
+        .json(&json!({"name": "Website", "prefix": "WEB"}))
+        .await
+        .assert_status(StatusCode::CREATED);
+
+    let response = server
+        .post("/projects")
+        .json(&json!({"name": "Web app", "prefix": "WEB"}))
+        .await;
+
+    response.assert_status(StatusCode::CONFLICT);
+}
+
+async fn website(server: &TestServer) -> String {
+    let project: serde_json::Value = server
+        .post("/projects")
+        .json(&json!({"name": "Website", "prefix": "WEBS"}))
+        .await
+        .json();
+    project["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn update_project_prefix_while_it_has_no_tasks() {
+    let server = setup().await;
+    let id = website(&server).await;
+
+    let response = server
+        .put(&format!("/projects/{id}"))
+        .json(&json!({"name": "Site", "prefix": "WEB"}))
+        .await;
+
+    response.assert_status_ok();
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["name"], "Site");
+    assert_eq!(body["prefix"], "WEB");
+}
+
+#[tokio::test]
+async fn update_project_prefix_with_tasks_returns_409() {
+    // Creating a Task needs a real user (the Author).
+    let server = common::authed_server().await;
+    let id = website(&server).await;
+    server
+        .post("/tasks")
+        .json(&json!({"title": "First", "project_id": id}))
+        .await
+        .assert_status(StatusCode::CREATED);
+
+    let response = server
+        .put(&format!("/projects/{id}"))
+        .json(&json!({"prefix": "WEB"}))
+        .await;
+
+    response.assert_status(StatusCode::CONFLICT);
+    let project: serde_json::Value = server.get(&format!("/projects/{id}")).await.json();
+    assert_eq!(project["prefix"], "WEBS");
+}
+
+#[tokio::test]
+async fn update_project_with_invalid_prefix_returns_422() {
+    let server = setup().await;
+    let id = website(&server).await;
+
+    for prefix in ["w", "TUL", "TOOLONG"] {
+        server
+            .put(&format!("/projects/{id}"))
+            .json(&json!({"prefix": prefix}))
+            .await
+            .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+}
+
+#[tokio::test]
+async fn update_project_with_taken_prefix_returns_409() {
+    let server = setup().await;
+    let id = website(&server).await;
+    server
+        .post("/projects")
+        .json(&json!({"name": "Web app", "prefix": "WEB"}))
+        .await
+        .assert_status(StatusCode::CREATED);
+
+    let response = server
+        .put(&format!("/projects/{id}"))
+        .json(&json!({"prefix": "WEB"}))
+        .await;
+
+    response.assert_status(StatusCode::CONFLICT);
 }

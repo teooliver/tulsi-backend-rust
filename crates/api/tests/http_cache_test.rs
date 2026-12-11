@@ -64,8 +64,8 @@ async fn fixture(server: &TestServer) -> Fixture {
     let columns = format!("/boards/{board}/columns");
     let column_a = create(server, &columns, json!({"name": "A", "position": 0})).await;
     let column_b = create(server, &columns, json!({"name": "B", "position": 1})).await;
-    let project_a = create(server, "/projects", json!({"name": "PA"})).await;
-    let project_b = create(server, "/projects", json!({"name": "PB"})).await;
+    let project_a = create(server, "/projects", json!({"name": "PA", "prefix": "PA"})).await;
+    let project_b = create(server, "/projects", json!({"name": "PB", "prefix": "PB"})).await;
     let user_a = common::register_user(server, "UA", "ua@example.com").await;
     let user_b = common::register_user(server, "UB", "ub@example.com").await;
     let id = |v: &Value| v["id"].as_str().unwrap().to_string();
@@ -281,22 +281,35 @@ async fn deleting_a_board_clears_its_columns_and_their_tasks() {
 }
 
 #[tokio::test]
-async fn deleting_a_project_clears_it_from_cached_tasks() {
+async fn deleting_a_project_is_refused_while_it_has_tasks_then_clears_its_lists() {
     let server = setup().await;
     let f = fixture(&server).await;
     let task = f.create_task(&server).await;
-    get(&server, &format!("/tasks/{task}")).await;
+    get(&server, &format!("/projects/{}", f.project_a)).await;
+    get(&server, "/projects").await;
     f.warm(&server).await;
 
     server
         .delete(&format!("/projects/{}", f.project_a))
         .await
+        .assert_status(StatusCode::CONFLICT);
+    assert_eq!(get(&server, &format!("/tasks/{task}")).await["project_id"], f.project_a.as_str());
+
+    server.delete(&format!("/tasks/{task}")).await.assert_status(StatusCode::NO_CONTENT);
+    server
+        .delete(&format!("/projects/{}", f.project_a))
+        .await
         .assert_status(StatusCode::NO_CONTENT);
 
-    assert!(get(&server, &format!("/tasks/{task}")).await["project_id"].is_null());
-    assert!(get(&server, "/tasks").await[0]["project_id"].is_null());
-    let column_tasks = get(&server, &f.column_tasks(&f.column_a)).await;
-    assert!(column_tasks[0]["project_id"].is_null());
+    server
+        .get(&format!("/projects/{}", f.project_a))
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+    server
+        .get(&format!("/projects/{}/tasks", f.project_a))
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+    assert_eq!(ids(&get(&server, "/projects").await), [f.project_b.as_str()]);
 }
 
 #[tokio::test]
@@ -450,4 +463,23 @@ async fn requests_fall_back_to_postgres_when_redis_goes_down_and_recover() {
     }
     let (boards, _) = timed_get(&server, "/boards").await;
     assert_eq!(boards[0]["name"], "During outage");
+}
+
+#[tokio::test]
+async fn changed_prefix_replaces_cached_project() {
+    let server = setup().await;
+    let f = fixture(&server).await;
+    get(&server, &format!("/projects/{}", f.project_b)).await;
+    get(&server, "/projects").await;
+
+    server
+        .put(&format!("/projects/{}", f.project_b))
+        .json(&json!({"prefix": "PBB"}))
+        .await
+        .assert_status_ok();
+
+    assert_eq!(get(&server, &format!("/projects/{}", f.project_b)).await["prefix"], "PBB");
+    let projects = get(&server, "/projects").await;
+    let b = projects.as_array().unwrap().iter().find(|p| p["id"] == f.project_b.as_str()).unwrap();
+    assert_eq!(b["prefix"], "PBB");
 }

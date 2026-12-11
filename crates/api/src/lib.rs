@@ -77,6 +77,7 @@ impl utoipa::Modify for SecurityAddon {
         handlers::board_handler::delete_board,
         handlers::task_handler::list_tasks,
         handlers::task_handler::get_task,
+        handlers::task_handler::get_task_by_reference,
         handlers::task_handler::create_task,
         handlers::task_handler::update_task,
         handlers::task_handler::delete_task,

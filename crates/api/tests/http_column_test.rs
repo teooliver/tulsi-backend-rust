@@ -248,6 +248,7 @@ async fn list_column_tasks_not_found_returns_404() {
 #[tokio::test]
 async fn list_column_tasks_returns_tasks_in_column() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
     let board_id = create_board(&server).await;
 
     let column: serde_json::Value = server
@@ -259,11 +260,11 @@ async fn list_column_tasks_returns_tasks_in_column() {
 
     server
         .post("/tasks")
-        .json(&json!({"title": "In column", "column_id": column_id}))
+        .json(&json!({"project_id": project_id, "title": "In column", "column_id": column_id}))
         .await;
     server
         .post("/tasks")
-        .json(&json!({"title": "Not in column"}))
+        .json(&json!({"project_id": project_id, "title": "Not in column"}))
         .await;
 
     let response = server
@@ -279,6 +280,7 @@ async fn list_column_tasks_returns_tasks_in_column() {
 #[tokio::test]
 async fn move_task_to_column() {
     let server = setup().await;
+    let project_id = common::create_project(&server).await;
     let board_id = create_board(&server).await;
 
     let col_todo: serde_json::Value = server
@@ -297,7 +299,7 @@ async fn move_task_to_column() {
 
     let task: serde_json::Value = server
         .post("/tasks")
-        .json(&json!({"title": "Move me", "column_id": col_todo_id}))
+        .json(&json!({"project_id": project_id, "title": "Move me", "column_id": col_todo_id}))
         .await
         .json();
     let task_id = task["id"].as_str().unwrap();

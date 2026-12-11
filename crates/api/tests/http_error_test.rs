@@ -61,7 +61,7 @@ async fn create_column_nonexistent_board_returns_500() {
 }
 
 #[tokio::test]
-async fn create_task_with_nonexistent_project_returns_500() {
+async fn create_task_with_nonexistent_project_returns_422() {
     let server = setup().await;
     let fake_project = Uuid::new_v4();
 
@@ -70,18 +70,27 @@ async fn create_task_with_nonexistent_project_returns_500() {
         .json(&json!({"title": "Task", "project_id": fake_project}))
         .await;
 
-    // FK violation currently mapped to 500
-    response.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn create_task_without_project_returns_422() {
+    let server = setup().await;
+
+    let response = server.post("/tasks").json(&json!({"title": "Task"})).await;
+
+    response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
 async fn create_task_with_nonexistent_user_returns_500() {
     let server = setup().await;
     let fake_user = Uuid::new_v4();
+    let project_id = common::create_project(&server).await;
 
     let response = server
         .post("/tasks")
-        .json(&json!({"title": "Task", "assigned_to": fake_user}))
+        .json(&json!({"title": "Task", "project_id": project_id, "assigned_to": fake_user}))
         .await;
 
     // FK violation currently mapped to 500

@@ -10,7 +10,7 @@ async fn full_user_journey() {
     // 1. Create a project
     let project: serde_json::Value = server
         .post("/projects")
-        .json(&json!({"name": "Launch"}))
+        .json(&json!({"prefix": common::unique_prefix(), "name": "Launch"}))
         .await
         .json();
     let project_id = project["id"].as_str().unwrap().to_string();

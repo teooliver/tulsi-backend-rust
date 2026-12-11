@@ -76,16 +76,37 @@ async fn create_project(pool: &sqlx::PgPool) -> Uuid {
     let name = format!("{} {}", adj, noun);
     let description: String = Sentence(3..6).fake();
 
-    let row: (Uuid,) = sqlx::query_as(
-        "INSERT INTO projects (name, description) VALUES ($1, $2) RETURNING id",
-    )
-    .bind(&name)
-    .bind(&description)
-    .fetch_one(pool)
-    .await
-    .expect("Failed to create project");
+    // Prefix from the initials ("Robust Synergy" -> RS), with a number added
+    // until one is free: the seed can run again against existing data.
+    let initials: String = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .filter(char::is_ascii_alphabetic)
+        .map(|c| c.to_ascii_uppercase())
+        .take(3)
+        .collect();
+    let base = if initials.len() < 2 || initials == "TUL" { "PRJ".to_string() } else { initials };
 
-    println!("  Created project: {} ({})", name, row.0);
+    let mut attempt = 1;
+    let row: (Uuid, String) = loop {
+        let prefix = if attempt == 1 { base.clone() } else { format!("{base}{attempt}") };
+        let inserted: Option<(Uuid, String)> = sqlx::query_as(
+            "INSERT INTO projects (name, prefix, description) VALUES ($1, $2, $3)
+             ON CONFLICT (prefix) DO NOTHING RETURNING id, prefix",
+        )
+        .bind(&name)
+        .bind(&prefix)
+        .bind(&description)
+        .fetch_optional(pool)
+        .await
+        .expect("Failed to create project");
+        if let Some(row) = inserted {
+            break row;
+        }
+        attempt += 1;
+    };
+
+    println!("  Created project: {} [{}] ({})", name, row.1, row.0);
     row.0
 }
 
@@ -93,8 +114,20 @@ async fn create_task(pool: &sqlx::PgPool, author: Uuid, project_id: Uuid, column
     let title: String = Sentence(2..5).fake();
     let description: String = Paragraph(1..3).fake();
 
+    // Same Task Reference allocation as TaskRepository::create.
     sqlx::query(
-        "INSERT INTO tasks (title, description, author, project_id, column_id) VALUES ($1, $2, $3, $4, $5)",
+        "WITH project AS (
+            SELECT prefix FROM projects WHERE id = $4 FOR KEY SHARE
+        ), counter AS (
+            INSERT INTO task_reference_counters (prefix, last_number)
+            SELECT prefix, 1 FROM project
+            ON CONFLICT (prefix) DO UPDATE
+                SET last_number = task_reference_counters.last_number + 1
+            RETURNING prefix, last_number
+        )
+        INSERT INTO tasks (title, description, author, project_id, column_id,
+                           reference_prefix, reference_number)
+        SELECT $1, $2, $3, $4, $5, counter.prefix, counter.last_number FROM counter",
     )
     .bind(&title)
     .bind(&description)

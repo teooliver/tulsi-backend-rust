@@ -38,10 +38,16 @@ async fn create_label(server: &TestServer, token: &str, name: &str) -> serde_jso
 }
 
 async fn create_task(server: &TestServer, token: &str, title: &str) -> serde_json::Value {
+    let project: serde_json::Value = server
+        .post("/projects")
+        .add_header(header::AUTHORIZATION, bearer(token))
+        .json(&json!({"name": "P", "prefix": common::unique_prefix()}))
+        .await
+        .json();
     server
         .post("/tasks")
         .add_header(header::AUTHORIZATION, bearer(token))
-        .json(&json!({"title": title}))
+        .json(&json!({"title": title, "project_id": project["id"]}))
         .await
         .json()
 }

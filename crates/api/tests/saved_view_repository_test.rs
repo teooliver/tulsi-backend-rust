@@ -12,6 +12,7 @@ struct Repos {
     tasks: TaskRepository,
     users: UserRepository,
     author: Uuid,
+    project: Uuid,
 }
 
 async fn setup() -> Repos {
@@ -21,6 +22,7 @@ async fn setup() -> Repos {
         tasks: TaskRepository::new(pool.clone(), None),
         users: UserRepository::new(pool.clone(), None),
         author: common::make_user(&pool).await,
+        project: common::make_project(&pool).await,
     }
 }
 
@@ -252,12 +254,12 @@ async fn test_find_tasks_for_saved_view_empty_filters_returns_all_tasks() {
             .create(r.author, CreateTask {
                 title: title.to_string(),
                 description: None,
-                project_id: None,
+                project_id: r.project,
                 assigned_to: None,
                 column_id: None,
             })
             .await
-            .unwrap();
+            .unwrap().unwrap();
     }
 
     let saved_view = r
@@ -293,22 +295,22 @@ async fn test_find_tasks_for_saved_view_assigned_to_filter() {
         .create(r.author, CreateTask {
             title: "Assigned".to_string(),
             description: None,
-            project_id: None,
+            project_id: r.project,
             assigned_to: Some(assignee),
             column_id: None,
         })
         .await
-        .unwrap();
+        .unwrap().unwrap();
     r.tasks
         .create(r.author, CreateTask {
             title: "Unassigned".to_string(),
             description: None,
-            project_id: None,
+            project_id: r.project,
             assigned_to: None,
             column_id: None,
         })
         .await
-        .unwrap();
+        .unwrap().unwrap();
 
     let saved_view = r
         .saved_views
@@ -349,23 +351,23 @@ async fn test_find_tasks_for_saved_view_multiple_assignees() {
             .create(r.author, CreateTask {
                 title: title.to_string(),
                 description: None,
-                project_id: None,
+                project_id: r.project,
                 assigned_to: Some(assignee),
                 column_id: None,
             })
             .await
-            .unwrap();
+            .unwrap().unwrap();
     }
     r.tasks
         .create(r.author, CreateTask {
             title: "No one's task".to_string(),
             description: None,
-            project_id: None,
+            project_id: r.project,
             assigned_to: None,
             column_id: None,
         })
         .await
-        .unwrap();
+        .unwrap().unwrap();
 
     let saved_view = r
         .saved_views
@@ -403,22 +405,22 @@ async fn test_find_tasks_for_saved_view_author_filter() {
         .create(author, CreateTask {
             title: "By author".to_string(),
             description: None,
-            project_id: None,
+            project_id: r.project,
             assigned_to: None,
             column_id: None,
         })
         .await
-        .unwrap();
+        .unwrap().unwrap();
     r.tasks
         .create(r.author, CreateTask {
             title: "By another user".to_string(),
             description: None,
-            project_id: None,
+            project_id: r.project,
             assigned_to: None,
             column_id: None,
         })
         .await
-        .unwrap();
+        .unwrap().unwrap();
 
     let saved_view = r
         .saved_views
@@ -458,12 +460,12 @@ async fn test_find_tasks_for_saved_view_date_filter() {
         .create(r.author, CreateTask {
             title: "Old task".to_string(),
             description: None,
-            project_id: None,
+            project_id: r.project,
             assigned_to: None,
             column_id: None,
         })
         .await
-        .unwrap();
+        .unwrap().unwrap();
 
     // created_before = task's own created_at excludes it; use a future time to include it
     let future = chrono::Utc::now() + chrono::Duration::hours(1);
