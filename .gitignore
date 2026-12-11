@@ -1,2 +1,5 @@
 /target
 /.dev-certs
+.neon
+node_modules/
+.env.local
