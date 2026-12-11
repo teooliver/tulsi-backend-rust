@@ -204,6 +204,29 @@ async fn moved_task_updates_column_and_other_lists() {
 }
 
 #[tokio::test]
+async fn reordered_column_list_is_not_stale() {
+    let server = setup().await;
+    let f = fixture(&server).await;
+    let first = f.create_task(&server).await;
+    let second = f.create_task(&server).await;
+    assert_eq!(
+        ids(&get(&server, &f.column_tasks(&f.column_a)).await),
+        [first.as_str(), second.as_str()]
+    );
+
+    server
+        .put(&format!("/tasks/{second}/move"))
+        .json(&json!({"column_id": f.column_a, "before_task_id": first}))
+        .await
+        .assert_status_ok();
+
+    assert_eq!(
+        ids(&get(&server, &f.column_tasks(&f.column_a)).await),
+        [second.as_str(), first.as_str()]
+    );
+}
+
+#[tokio::test]
 async fn deleted_task_disappears_from_cached_lists() {
     let server = setup().await;
     let f = fixture(&server).await;

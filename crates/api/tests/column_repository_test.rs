@@ -4,7 +4,7 @@ use models::board::CreateBoard;
 use models::column::{CreateColumn, UpdateColumn};
 use models::task::CreateTask;
 use repositories::board_repository::BoardRepository;
-use repositories::column_repository::ColumnRepository;
+use repositories::column_repository::{ColumnRepository, MoveTaskOutcome};
 use repositories::task_repository::TaskRepository;
 use uuid::Uuid;
 
@@ -316,7 +316,11 @@ async fn test_move_task_to_column() {
 
     assert_eq!(task.column_id, Some(col_todo.id));
 
-    let (old_column_id, moved) = repo.move_task(task.id, col_done.id).await.unwrap().unwrap();
+    let MoveTaskOutcome::Moved { old_column_id, task: moved } =
+        repo.move_task(task.id, col_done.id, None).await.unwrap()
+    else {
+        panic!("task should have moved");
+    };
     assert_eq!(old_column_id, Some(col_todo.id));
     assert_eq!(moved.column_id, Some(col_done.id));
     assert!(moved.updated_at > task.updated_at);
@@ -347,6 +351,73 @@ async fn test_move_task_not_found() {
         .await
         .unwrap();
 
-    let result = repo.move_task(Uuid::new_v4(), column.id).await.unwrap();
-    assert!(result.is_none());
+    let result = repo.move_task(Uuid::new_v4(), column.id, None).await.unwrap();
+    assert!(matches!(result, MoveTaskOutcome::TaskNotFound));
+}
+
+/// Many reorders of the same Column at once must leave every Task in it
+/// exactly once, at Positions 0..n with no gaps or duplicates.
+#[tokio::test]
+async fn test_concurrent_reorders_keep_every_task_once() {
+    let (repo, board_repo, pool) = setup().await;
+    let author = common::make_user(&pool).await;
+    let project = common::make_project(&pool).await;
+    let board_id = create_test_board(&board_repo).await;
+    let column = repo
+        .create(board_id, CreateColumn { name: "Busy".to_string(), position: Some(0) })
+        .await
+        .unwrap();
+
+    let task_repo = TaskRepository::new(pool.clone(), None);
+    let mut ids = Vec::new();
+    for i in 0..10 {
+        let task = task_repo
+            .create(author, CreateTask {
+                title: format!("T{i}"),
+                description: None,
+                project_id: project,
+                assigned_to: None,
+                column_id: Some(column.id),
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        ids.push(task.id);
+    }
+
+    // The test pool has one connection; reorders need their own to overlap.
+    let wide_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&common::test_database_url())
+        .await
+        .unwrap();
+    let wide_repo = std::sync::Arc::new(ColumnRepository::new(wide_pool, None));
+
+    let mut reorders = tokio::task::JoinSet::new();
+    for i in 0..30 {
+        let repo = wide_repo.clone();
+        let task = ids[i % ids.len()];
+        // Alternate between "to the bottom" and "above another Task".
+        let before = (i % 2 == 0).then(|| ids[(i * 7 + 3) % ids.len()]).filter(|b| *b != task);
+        reorders.spawn(async move { repo.move_task(task, column.id, before).await.unwrap() });
+    }
+    for outcome in reorders.join_all().await {
+        assert!(matches!(outcome, MoveTaskOutcome::Moved { .. }), "{outcome:?}");
+    }
+
+    let positions: Vec<(Uuid, i32)> = sqlx::query_as(
+        "SELECT id, position FROM tasks WHERE column_id = $1 AND deleted_at IS NULL ORDER BY position",
+    )
+    .bind(column.id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        positions.iter().map(|(_, p)| *p).collect::<Vec<_>>(),
+        (0..10).collect::<Vec<_>>()
+    );
+    let mut seen: Vec<Uuid> = positions.iter().map(|(id, _)| *id).collect();
+    seen.sort_unstable();
+    ids.sort_unstable();
+    assert_eq!(seen, ids);
 }
