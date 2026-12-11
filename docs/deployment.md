@@ -123,6 +123,10 @@ DATABASE_URL="$(grep '^DATABASE_URL_UNPOOLED=' .env.local | cut -d= -f2- | tr -d
 ```
 
 Without `DATABASE_URL` the server still uses the local docker compose `db`.
+The startup log says which one it got, for example
+`Connected to Postgres at localhost:5432/tulsi_test_db` or
+`Connected to Postgres at ep-….eu-west-2.aws.neon.tech:5432/neondb` (host,
+port and database only, never the user or password).
 Tests always use the local `db-test`: each test truncates every table, so never
 point `TEST_DATABASE_URL` at Neon.
 
