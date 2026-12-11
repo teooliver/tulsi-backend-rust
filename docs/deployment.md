@@ -26,8 +26,12 @@ Use **`?sslmode=verify-full`** in the Neon URL, not `require`. In sqlx,
 `require` encrypts the connection but doesn't check the server's certificate,
 so anyone in between could pose as the database and receive its password.
 `verify-full` also checks that the certificate is signed by a trusted authority
-and issued for the Neon hostname. (Not yet tested against Neon; if it fails,
-`require` still connects.)
+and issued for the Neon hostname. Tested against Neon on 2026-12-11: the
+server connects with `verify-full` and no `sslrootcert`, since Neon's
+certificate is signed by a public authority that rustls already trusts.
+
+Neon's own URLs carry `sslmode=require` and `channel_binding=require`. sqlx doesn't
+know `channel_binding`; it ignores it and logs a warning, so drop it.
 
 Local development works the same way. Both docker compose Postgres containers
 require TLS and refuse plain connections, and the local URLs use
@@ -100,6 +104,27 @@ also why nothing should call `/health` every few minutes (use `/livez`) (see
   request after it wakes takes a few hundred ms extra.
 - **Neon branches** are useful for preview environments, or for testing a
   migration against a copy of production data before you run it for real.
+
+### Local development against the `dev` branch
+
+The repo is linked to the Neon project with the `neon` CLI (`neon init`). The
+link lives in the git-ignored `.neon`; `neon checkout <branch>` switches it and
+writes that branch's connection strings into the git-ignored `.env.local`. The
+production branch's URL belongs only in Railway's variables, never in a file.
+
+The server doesn't read `.env.local`, so pass the direct URL in as
+`DATABASE_URL`, switched to `verify-full` and without `channel_binding`:
+
+```sh
+neon checkout dev   # once; refreshes .env.local
+DATABASE_URL="$(grep '^DATABASE_URL_UNPOOLED=' .env.local | cut -d= -f2- | tr -d '"' \
+  | sed -e 's/sslmode=require/sslmode=verify-full/' -e 's/channel_binding=require&//' -e 's/&channel_binding=require//')" \
+  cargo run -p server
+```
+
+Without `DATABASE_URL` the server still uses the local docker compose `db`.
+Tests always use the local `db-test`: each test truncates every table, so never
+point `TEST_DATABASE_URL` at Neon.
 
 ## Railway setup
 
