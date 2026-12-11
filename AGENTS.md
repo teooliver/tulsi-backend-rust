@@ -47,6 +47,8 @@ crates/
 └── seed/          src/main.rs       # Standalone seed-data binary (cargo run -p seed)
 docker-compose.yml                   # Postgres (dev + test, TLS only), Redis, app, one-off `certs`
 dev/postgres/                        # make-certs.sh (local CA + server cert into .dev-certs/), pg_hba.conf
+dev/neon-database-url.sh             # Neon DATABASE_URL from .env.local (direct, verify-full)
+Makefile                             # dev shortcuts: up, run, run-neon, seed-neon
 ```
 
 Dependency direction is acyclic: `models`/`auth`/`cache`/`observability` are

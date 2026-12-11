@@ -1,0 +1,22 @@
+# Shortcuts for local development. Run `make` to list them.
+
+.PHONY: help up run run-neon seed-neon
+
+help:
+	@echo "make up         start local Postgres (dev + test) and Redis in docker"
+	@echo "make run        run the server against local docker Postgres"
+	@echo "make run-neon   run the server against the Neon branch in .neon (dev)"
+	@echo "make seed-neon  fill the Neon branch in .neon with fake data"
+
+up:
+	docker compose up -d db db-test redis
+
+run:
+	cargo run -p server
+
+# Fails before building if .env.local is missing (run `neon checkout dev`).
+run-neon:
+	@url="$$(./dev/neon-database-url.sh)" && DATABASE_URL="$$url" cargo run -p server
+
+seed-neon:
+	@url="$$(./dev/neon-database-url.sh)" && DATABASE_URL="$$url" cargo run -p seed

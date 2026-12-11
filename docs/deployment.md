@@ -112,14 +112,14 @@ link lives in the git-ignored `.neon`; `neon checkout <branch>` switches it and
 writes that branch's connection strings into the git-ignored `.env.local`. The
 production branch's URL belongs only in Railway's variables, never in a file.
 
-The server doesn't read `.env.local`, so pass the direct URL in as
-`DATABASE_URL`, switched to `verify-full` and without `channel_binding`:
+The server doesn't read `.env.local`, so the URL has to be passed in as
+`DATABASE_URL`. `dev/neon-database-url.sh` prints it: the direct URL, switched
+to `verify-full` and without `channel_binding`. The Makefile wraps it:
 
 ```sh
 neon checkout dev   # once; refreshes .env.local
-DATABASE_URL="$(grep '^DATABASE_URL_UNPOOLED=' .env.local | cut -d= -f2- | tr -d '"' \
-  | sed -e 's/sslmode=require/sslmode=verify-full/' -e 's/channel_binding=require&//' -e 's/&channel_binding=require//')" \
-  cargo run -p server
+make run-neon       # server against Neon
+make seed-neon      # fake data into the Neon branch
 ```
 
 Without `DATABASE_URL` the server still uses the local docker compose `db`.

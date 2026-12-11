@@ -23,20 +23,33 @@ async fn main() {
         .parse()
         .expect("DATABASE_URL is not a valid Postgres URL");
 
-    let pool = PgPoolOptions::new()
-        .max_connections(5)
-        .connect_with(connect_options.clone())
-        .await
-        .expect("Failed to connect to Postgres");
-
     // Says which database this is (local docker compose or Neon) without
     // logging the user or password from the URL.
-    tracing::info!(
-        "Connected to Postgres at {}:{}/{}",
+    let postgres_target = format!(
+        "{}:{}/{}",
         connect_options.get_host(),
         connect_options.get_port(),
         connect_options.get_database().unwrap_or("(default)")
     );
+    tracing::info!("Connecting to Postgres at {postgres_target}...");
+
+    let pool = match PgPoolOptions::new()
+        .max_connections(5)
+        .connect_with(connect_options)
+        .await
+    {
+        Ok(pool) => pool,
+        // sqlx retries a refused connection until acquire_timeout (30s by
+        // default), assuming the database is still starting, then reports only
+        // PoolTimedOut. Say what that usually means.
+        Err(sqlx::Error::PoolTimedOut) => panic!(
+            "Failed to connect to Postgres at {postgres_target}: nothing accepted the \
+             connection within 30s. Is the database running? For the local default: \
+             docker compose up -d db"
+        ),
+        Err(e) => panic!("Failed to connect to Postgres at {postgres_target}: {e}"),
+    };
+    tracing::info!("Connected to Postgres at {postgres_target}");
 
     sqlx::migrate!("../../migrations")
         .run(&pool)
