@@ -5,6 +5,7 @@ use cache::RedisCache;
 use models::task::{CreateTask, Task, UpdateTask};
 
 use crate::cache_keys::{self as keys, TaskPlacement, task_keys};
+use crate::task_positions as positions;
 
 pub struct TaskRepository {
     pool: PgPool,
@@ -71,7 +72,19 @@ impl TaskRepository {
     /// One statement: the counter upsert row-locks the prefix's counter, so
     /// concurrent creates get distinct numbers, and `FOR KEY SHARE` keeps the
     /// Project from being deleted meanwhile. A rolled-back insert leaves a gap.
+    ///
+    /// A Task created in a Column goes to the bottom of it.
     pub async fn create(&self, author: Uuid, input: CreateTask) -> Result<Option<Task>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+
+        let position = match input.column_id {
+            Some(column_id) => {
+                positions::lock_columns(&mut tx, &[Some(column_id)]).await?;
+                Some(positions::bottom(&mut tx, column_id).await?)
+            }
+            None => None,
+        };
+
         let task = sqlx::query_as::<_, Task>(
             "WITH project AS (
                 SELECT prefix FROM projects WHERE id = $3 FOR KEY SHARE
@@ -83,8 +96,8 @@ impl TaskRepository {
                 RETURNING prefix, last_number
             )
             INSERT INTO tasks (title, description, project_id, author, assigned_to, column_id,
-                               reference_prefix, reference_number)
-            SELECT $1, $2, $3, $4, $5, $6, counter.prefix, counter.last_number FROM counter
+                               position, reference_prefix, reference_number)
+            SELECT $1, $2, $3, $4, $5, $6, $7, counter.prefix, counter.last_number FROM counter
             RETURNING *",
         )
         .bind(&input.title)
@@ -93,8 +106,11 @@ impl TaskRepository {
         .bind(author)
         .bind(input.assigned_to)
         .bind(input.column_id)
-        .fetch_optional(&self.pool)
+        .bind(position)
+        .fetch_optional(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         if let (Some(cache), Some(task)) = (&self.cache, &task) {
             cache.delete(&TaskPlacement::from(task).keys()).await;
@@ -103,7 +119,25 @@ impl TaskRepository {
         Ok(task)
     }
 
+    /// Updates a Task. A Task given a different Column goes to the bottom of
+    /// it, and the Tasks left behind close the gap.
     pub async fn update(&self, id: Uuid, input: UpdateTask) -> Result<Option<Task>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+
+        // The new Position, if the Task changes Column.
+        let mut position = None;
+        if let Some(column_id) = input.column_id {
+            let Some(locked) = positions::lock_task(&mut tx, id, Some(column_id)).await? else {
+                return Ok(None);
+            };
+            if locked.placement.column_id != Some(column_id) {
+                if let (Some(old), Some(from)) = (locked.placement.column_id, locked.position) {
+                    positions::close_gap(&mut tx, old, from).await?;
+                }
+                position = Some(positions::bottom(&mut tx, column_id).await?);
+            }
+        }
+
         // `old` locks the row and captures its placement before the update, so
         // the cache keys of both the old and the new placement can be deleted.
         let row = sqlx::query(
@@ -118,6 +152,7 @@ impl TaskRepository {
                 project_id = CASE WHEN $4 THEN $5 ELSE t.project_id END,
                 assigned_to = CASE WHEN $6 THEN $7 ELSE t.assigned_to END,
                 column_id = CASE WHEN $8 THEN $9 ELSE t.column_id END,
+                position = CASE WHEN $10 THEN $11 ELSE t.position END,
                 updated_at = NOW()
             FROM old
             WHERE t.id = old.id AND t.deleted_at IS NULL
@@ -135,12 +170,15 @@ impl TaskRepository {
         .bind(input.assigned_to)
         .bind(input.column_id.is_some())
         .bind(input.column_id)
-        .fetch_optional(&self.pool)
+        .bind(position.is_some())
+        .bind(position)
+        .fetch_optional(&mut *tx)
         .await?;
 
         let Some(row) = row else {
             return Ok(None);
         };
+        tx.commit().await?;
         let task = Task::from_row(&row)?;
         let old = TaskPlacement {
             id,
@@ -159,20 +197,34 @@ impl TaskRepository {
     /// Marks the task as deleted; the row and its history are kept (see
     /// docs/adr/0001-deleted-tasks-are-kept.md). Returns the deleted task, or
     /// `None` if it doesn't exist or is already deleted.
+    ///
+    /// The Tasks below it in its Column close the gap; a Deleted Task has no
+    /// Position.
     pub async fn delete(&self, id: Uuid) -> Result<Option<Task>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+
+        let Some(locked) = positions::lock_task(&mut tx, id, None).await? else {
+            return Ok(None);
+        };
+        if let (Some(column_id), Some(position)) = (locked.placement.column_id, locked.position) {
+            positions::close_gap(&mut tx, column_id, position).await?;
+        }
+
         let task = sqlx::query_as::<_, Task>(
-            "UPDATE tasks SET deleted_at = NOW(), updated_at = NOW()
-             WHERE id = $1 AND deleted_at IS NULL
+            "UPDATE tasks SET deleted_at = NOW(), updated_at = NOW(), position = NULL
+             WHERE id = $1
              RETURNING *",
         )
         .bind(id)
-        .fetch_optional(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
 
-        if let (Some(cache), Some(task)) = (&self.cache, &task) {
-            cache.delete(&TaskPlacement::from(task).keys()).await;
+        tx.commit().await?;
+
+        if let Some(cache) = &self.cache {
+            cache.delete(&TaskPlacement::from(&task).keys()).await;
         }
 
-        Ok(task)
+        Ok(Some(task))
     }
 }

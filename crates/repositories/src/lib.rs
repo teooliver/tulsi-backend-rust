@@ -6,5 +6,6 @@ pub mod saved_view_repository;
 pub mod project_repository;
 pub mod refresh_token_repository;
 pub mod task_history_repository;
+mod task_positions;
 pub mod task_repository;
 pub mod user_repository;

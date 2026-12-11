@@ -12,7 +12,7 @@ use auth::AuthUser;
 use models::column::{Column, CreateColumn, MoveTask, UpdateColumn};
 use models::task::Task;
 use models::task_history::TaskEventType;
-use repositories::column_repository::ColumnRepository;
+use repositories::column_repository::{ColumnRepository, MoveTaskOutcome};
 use repositories::task_history_repository::TaskHistoryRepository;
 
 #[utoipa::path(
@@ -169,8 +169,10 @@ pub async fn list_column_tasks(
     params(("task_id" = Uuid, Path, description = "Task ID")),
     request_body = MoveTask,
     responses(
-        (status = 200, description = "Task moved", body = Task),
-        (status = 404, description = "Task not found"),
+        (status = 200, description = "Task moved or its Position changed", body = Task),
+        (status = 404, description = "Task or Column not found"),
+        (status = 409, description = "`before_task_id` isn't in the Column any more; reload it"),
+        (status = 422, description = "`before_task_id` is the Task being moved"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Columns"
@@ -182,8 +184,17 @@ pub async fn move_task_to_column(
     Path(task_id): Path<Uuid>,
     Json(input): Json<MoveTask>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    match repo.move_task(task_id, input.column_id).await {
-        Ok(Some((old_column_id, task))) => {
+    if input.before_task_id == Some(task_id) {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    match repo
+        .move_task(task_id, input.column_id, input.before_task_id)
+        .await
+    {
+        Ok(MoveTaskOutcome::Moved { old_column_id, task }) => {
+            // Only a Move to another Column is recorded; a new Position
+            // within the same Column isn't.
             if old_column_id != task.column_id {
                 if let Err(e) = history_repo
                     .record(
@@ -200,7 +211,10 @@ pub async fn move_task_to_column(
             }
             Ok(Json(task))
         }
-        Ok(None) => Err(StatusCode::NOT_FOUND),
+        Ok(MoveTaskOutcome::TaskNotFound | MoveTaskOutcome::ColumnNotFound) => {
+            Err(StatusCode::NOT_FOUND)
+        }
+        Ok(MoveTaskOutcome::BeforeTaskNotInColumn) => Err(StatusCode::CONFLICT),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }

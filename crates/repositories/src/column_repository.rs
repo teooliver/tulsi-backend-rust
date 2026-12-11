@@ -1,4 +1,4 @@
-use sqlx::{FromRow, PgPool, Row};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use cache::RedisCache;
@@ -6,6 +6,7 @@ use models::column::{Column, CreateColumn, UpdateColumn};
 use models::task::Task;
 
 use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::task_positions as positions;
 
 pub struct ColumnRepository {
     pool: PgPool,
@@ -138,6 +139,13 @@ impl ColumnRepository {
         .fetch_all(&mut *tx)
         .await?;
 
+        // Take the Tasks out explicitly so their Positions go too; the
+        // foreign key's ON DELETE SET NULL would only clear `column_id`.
+        sqlx::query("UPDATE tasks SET column_id = NULL, position = NULL WHERE column_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+
         sqlx::query("DELETE FROM columns WHERE id = $1")
             .bind(id)
             .execute(&mut *tx)
@@ -166,7 +174,7 @@ impl ColumnRepository {
         }
 
         let tasks = sqlx::query_as::<_, Task>(
-            "SELECT * FROM tasks WHERE column_id = $1 AND deleted_at IS NULL ORDER BY created_at ASC",
+            "SELECT * FROM tasks WHERE column_id = $1 AND deleted_at IS NULL ORDER BY position ASC",
         )
         .bind(column_id)
         .fetch_all(&self.pool)
@@ -179,42 +187,101 @@ impl ColumnRepository {
         Ok(tasks)
     }
 
-    /// Moves a task to a new column. Returns `(old_column_id, updated_task)`.
+    /// Puts a Task into `column_id`, just above `before_task_id`, or at the
+    /// bottom when that's `None`.
+    ///
+    /// If `column_id` is the Task's own Column this only changes its
+    /// Position: it isn't a Move, so `updated_at` stays as it is. Otherwise
+    /// it's a Move, and the Tasks left behind close the gap.
     pub async fn move_task(
         &self,
         task_id: Uuid,
         column_id: Uuid,
-    ) -> Result<Option<(Option<Uuid>, Task)>, sqlx::Error> {
-        // `old` locks the row and captures its column before the update, for
-        // cache invalidation and the history entry.
-        let row = sqlx::query(
-            "WITH old AS (
-                SELECT id, column_id FROM tasks
-                WHERE id = $1 AND deleted_at IS NULL
-                FOR UPDATE
-            )
-            UPDATE tasks t SET column_id = $2, updated_at = NOW()
-            FROM old
-            WHERE t.id = old.id AND t.deleted_at IS NULL
-            RETURNING t.*, old.column_id AS old_column_id",
-        )
-        .bind(task_id)
-        .bind(column_id)
-        .fetch_optional(&self.pool)
-        .await?;
+        before_task_id: Option<Uuid>,
+    ) -> Result<MoveTaskOutcome, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
 
-        let Some(row) = row else {
-            return Ok(None);
+        let Some(locked) = positions::lock_task(&mut tx, task_id, Some(column_id)).await? else {
+            return Ok(MoveTaskOutcome::TaskNotFound);
         };
-        let task = Task::from_row(&row)?;
-        let old_column_id: Option<Uuid> = row.try_get("old_column_id")?;
+        if !locked.target_exists {
+            return Ok(MoveTaskOutcome::ColumnNotFound);
+        }
+        let old_column_id = locked.placement.column_id;
+
+        // The Position of `before_task_id` in the target Column, if given.
+        let before = match before_task_id {
+            Some(before_id) => match positions::position_in(&mut tx, column_id, before_id).await? {
+                Some(position) => Some(position),
+                None => return Ok(MoveTaskOutcome::BeforeTaskNotInColumn),
+            },
+            None => None,
+        };
+
+        let task = match (old_column_id, locked.position) {
+            (Some(old), Some(from)) if old == column_id => {
+                // Positions are counted with the Task still in place, so a
+                // Task further down moves up into the spot this one leaves.
+                let to = match before {
+                    Some(b) if b < from => b,
+                    Some(b) => b - 1,
+                    None => positions::bottom(&mut tx, column_id).await? - 1,
+                };
+                positions::reorder(&mut tx, column_id, task_id, from, to).await?;
+                sqlx::query_as::<_, Task>("SELECT * FROM tasks WHERE id = $1")
+                    .bind(task_id)
+                    .fetch_one(&mut *tx)
+                    .await?
+            }
+            (old, from) => {
+                let to = match before {
+                    Some(b) => b,
+                    None => positions::bottom(&mut tx, column_id).await?,
+                };
+                if let (Some(old), Some(from)) = (old, from) {
+                    positions::close_gap(&mut tx, old, from).await?;
+                }
+                positions::open_gap(&mut tx, column_id, to).await?;
+                sqlx::query_as::<_, Task>(
+                    "UPDATE tasks SET column_id = $2, position = $3, updated_at = NOW()
+                     WHERE id = $1
+                     RETURNING *",
+                )
+                .bind(task_id)
+                .bind(column_id)
+                .bind(to)
+                .fetch_one(&mut *tx)
+                .await?
+            }
+        };
+
+        tx.commit().await?;
 
         if let Some(cache) = &self.cache {
+            // A Position isn't part of a Task's JSON, so only the Column lists
+            // change for the Tasks that shifted.
             let new = TaskPlacement::from(&task);
             let old = TaskPlacement { column_id: old_column_id, ..new };
             cache.delete(&task_keys(&[old, new])).await;
         }
 
-        Ok(Some((old_column_id, task)))
+        Ok(MoveTaskOutcome::Moved { old_column_id, task })
     }
+}
+
+/// The outcome of [`ColumnRepository::move_task`].
+// Returned once per request and never stored in bulk, so the size difference
+// between `Moved` and the empty variants doesn't matter.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug)]
+pub enum MoveTaskOutcome {
+    Moved {
+        old_column_id: Option<Uuid>,
+        task: Task,
+    },
+    TaskNotFound,
+    ColumnNotFound,
+    /// `before_task_id` isn't a Task in the target Column (any more): the
+    /// caller's view of the Column is out of date.
+    BeforeTaskNotInColumn,
 }

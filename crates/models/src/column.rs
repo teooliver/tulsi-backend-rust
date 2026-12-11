@@ -26,7 +26,12 @@ pub struct UpdateColumn {
     pub position: Option<i32>,
 }
 
+/// Puts a Task into a Column at a given Position. If `column_id` is the
+/// Task's own Column, this only changes its Position (not a Move).
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct MoveTask {
     pub column_id: Uuid,
+    /// The Task goes just above this Task, which must be in `column_id`.
+    /// Left out, the Task goes to the bottom of the Column.
+    pub before_task_id: Option<Uuid>,
 }

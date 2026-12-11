@@ -114,7 +114,8 @@ async fn create_task(pool: &sqlx::PgPool, author: Uuid, project_id: Uuid, column
     let title: String = Sentence(2..5).fake();
     let description: String = Paragraph(1..3).fake();
 
-    // Same Task Reference allocation as TaskRepository::create.
+    // Same Task Reference allocation as TaskRepository::create. The seed runs
+    // alone, so it skips the Column lock and just appends at the bottom.
     sqlx::query(
         "WITH project AS (
             SELECT prefix FROM projects WHERE id = $4 FOR KEY SHARE
@@ -125,9 +126,13 @@ async fn create_task(pool: &sqlx::PgPool, author: Uuid, project_id: Uuid, column
                 SET last_number = task_reference_counters.last_number + 1
             RETURNING prefix, last_number
         )
-        INSERT INTO tasks (title, description, author, project_id, column_id,
+        INSERT INTO tasks (title, description, author, project_id, column_id, position,
                            reference_prefix, reference_number)
-        SELECT $1, $2, $3, $4, $5, counter.prefix, counter.last_number FROM counter",
+        SELECT $1, $2, $3, $4, $5,
+               (SELECT COALESCE(MAX(position) + 1, 0) FROM tasks
+                WHERE column_id = $5 AND deleted_at IS NULL),
+               counter.prefix, counter.last_number
+        FROM counter",
     )
     .bind(&title)
     .bind(&description)

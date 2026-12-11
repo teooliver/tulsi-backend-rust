@@ -29,7 +29,7 @@ This project strictly follows the **Repository Pattern**, split across a Cargo
 
 ```
 Cargo.toml                           # Virtual workspace manifest + [workspace.dependencies]
-migrations/                          # Numbered SQL files (001_..018_); applied via sqlx::migrate!
+migrations/                          # Numbered SQL files (001_..019_); applied via sqlx::migrate!
 crates/
 ├── models/        src/lib.rs + *.rs # Domain types and DTOs (auth, user, project, board, column,
 │                                    # task, task_history, saved_view, label)
@@ -61,7 +61,7 @@ them; `server` is a thin binary over `api`.
 | **Board** | `boards` | `id` (UUID), `name`, `description`, `created_at`, `updated_at` |
 | **Project** | `projects` | `id` (UUID), `name`, `prefix` (2–5 uppercase letters/digits, UNIQUE; `TUL` reserved; can be changed only while the Project has no Tasks, Deleted ones included), `description`, `created_at`, `updated_at` |
 | **Column** | `columns` | `id` (UUID), `name`, `position`, `board_id` (FK → `boards`), `created_at`, `updated_at` |
-| **Task** | `tasks` | `id` (UUID), `title`, `description`, `reference_prefix` + `reference_number` (the **Task Reference**, e.g. `WEB-42`; set on create, never change), `reference` (generated `WEB-42`, UNIQUE), `project_id` (FK → `projects`; required, `NULL` only on a Deleted Task whose Project was deleted), `column_id` (nullable FK → `columns`), `author` (nullable FK → `users`; set from the logged-in user on create, never changes), `assigned_to` (nullable FK → `users`), `deleted_at` (nullable; set when the task is deleted), `created_at`, `updated_at` |
+| **Task** | `tasks` | `id` (UUID), `title`, `description`, `reference_prefix` + `reference_number` (the **Task Reference**, e.g. `WEB-42`; set on create, never change), `reference` (generated `WEB-42`, UNIQUE), `project_id` (FK → `projects`; required, `NULL` only on a Deleted Task whose Project was deleted), `column_id` (nullable FK → `columns`), `position` (the Task's **Position** in its Column: 0, 1, 2… with no gaps; `NULL` outside a Column and on a Deleted Task; not in the Task JSON), `author` (nullable FK → `users`; set from the logged-in user on create, never changes), `assigned_to` (nullable FK → `users`), `deleted_at` (nullable; set when the task is deleted), `created_at`, `updated_at` |
 | **TaskHistory** | `task_history` | `id`, `task_id` (FK → `tasks`), `user_id` (nullable FK → `users`; set to `NULL` when the user is deleted), `event_type` (`task_event_type` enum), `old_value` (nullable text), `new_value` (nullable text), `created_at` |
 | **SavedView** | `saved_views` | `id`, `name`, `description`, `owner_id` (FK → `users`), `filters` (JSONB), `created_at`, `updated_at` — saved task filters owned by a user |
 | **Label** | `labels` | `id` (UUID), `name` (UNIQUE), `color` (nullable), `created_at`, `updated_at` |
@@ -73,6 +73,7 @@ them; `server` is a thin binary over `api`.
 - A **Project** has many **Tasks**, and every Task has a Project (`POST /tasks` requires `project_id`). A Project that still has Tasks can't be deleted (`409`) and can't change its prefix (`409`); once it only has Deleted Tasks it can, and they keep their Task Reference with `project_id = NULL`.
 - A **Task Reference** (`WEB-42`) is the prefix of the Project the Task was created in plus the next number of that prefix's counter, assigned in the same statement as the insert so concurrent creates can't collide. It never changes (not on a change of Project or a Move) and is never reused (see `docs/adr/0004-task-references-use-the-project-prefix.md`).
 - A **Task** optionally lives in a **Column** (Kanban placement) has an optional **Author** and an optional **Assignee** (both **Users**).
+- Tasks in a Column have a **Position** that Users control (TUL-002, `docs/adr/0005-task-positions-are-contiguous-integers.md`). A Task created in or moved to a Column without a Position goes to the bottom; deleting a Task or moving it out closes the gap. Changing a Task's Position within its Column is not a Move: no History Event, no `updated_at` change. Every write that adds, removes or reorders Tasks in a Column goes through `crates/repositories/src/task_positions.rs`, which locks the Column rows before the Task rows.
 - **Auth sessions:** login/register issue a 15-minute access JWT (sent as `Authorization: Bearer`) and a 30-day refresh token in an httpOnly, `SameSite=Strict`, `Path=/auth` cookie. Each refresh token works once: `/auth/refresh` marks it used and issues a new one. Presenting a used token again revokes every refresh token of that user (likely theft). `require_auth` never touches the DB, so revocation takes effect when the access token expires.
 - Deleting a **Task** marks it deleted (`deleted_at`) instead of removing the row, so its history survives. Every task query must filter `deleted_at IS NULL`; a deleted task behaves as not found everywhere except `GET /tasks/{id}/history` (see `docs/adr/0001-deleted-tasks-are-kept.md`).
 - **TaskHistory** records a task's life — written by the task create, update, delete and move handlers. Event types: `task_created`, `task_deleted`, `title_changed`, `description_changed`, `column_changed`, `assignment_changed`, `project_changed` (snake_case in the database, PascalCase such as `TaskCreated` in JSON and the `?event_type=` filter). Label changes are **not** recorded.
@@ -110,7 +111,7 @@ Protected (require `Authorization: Bearer <jwt>`):
 | GET / POST | `/boards/{board_id}/columns` | List / create columns for a board |
 | GET / PUT / DELETE | `/boards/{board_id}/columns/{column_id}` | Column read / update / delete |
 | GET | `/boards/{board_id}/columns/{column_id}/tasks` | List tasks in a column |
-| PUT | `/tasks/{task_id}/move` | Move task to a column (body: `{ "column_id": ... }`) |
+| PUT | `/tasks/{task_id}/move` | Move a Task to a Column, or change its Position within its own Column (body: `{ "column_id": ..., "before_task_id"?: ... }`; without `before_task_id` it goes to the bottom; `409` if `before_task_id` isn't in that Column) |
 | GET / POST / GET / PUT / DELETE | `/saved-views`, `/saved-views/{id}` | Saved View CRUD (scoped to the owner) |
 | GET | `/saved-views/{id}/tasks` | Execute a Saved View and return matching tasks |
 | GET / POST / GET / PUT / DELETE | `/labels`, `/labels/{id}` | Label CRUD |
