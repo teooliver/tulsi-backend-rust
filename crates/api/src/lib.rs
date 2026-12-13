@@ -166,11 +166,33 @@ pub struct AuthConfig {
     pub secure_cookies: bool,
 }
 
+/// Public endpoints that production can turn off. Both are on by default, for
+/// local development and the local Prometheus; the server binary reads
+/// `METRICS_ENABLED` and `API_DOCS_ENABLED`. A turned-off endpoint answers like
+/// any unknown path.
+#[derive(Clone, Copy, Debug)]
+pub struct ExposedEndpoints {
+    /// `GET /metrics` (Prometheus).
+    pub metrics: bool,
+    /// `/swagger-ui` and `/api-docs/openapi.json`.
+    pub api_docs: bool,
+}
+
+impl Default for ExposedEndpoints {
+    fn default() -> Self {
+        Self {
+            metrics: true,
+            api_docs: true,
+        }
+    }
+}
+
 pub fn build_app(
     pool: PgPool,
     cache: Option<RedisCache>,
     prometheus_handle: PrometheusHandle,
     auth_config: AuthConfig,
+    exposed: ExposedEndpoints,
 ) -> Router {
     let jwt_secret = JwtSecret(auth_config.jwt_secret.into());
     let cookie_settings = refresh_cookie::CookieSettings {
@@ -187,12 +209,20 @@ pub fn build_app(
     let label_repo = Arc::new(LabelRepository::new(pool.clone(), cache.clone()));
     let user_repo = Arc::new(UserRepository::new(pool.clone(), cache));
 
-    let public_routes = Router::new()
-        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+    let mut public_routes = Router::new()
         .route("/livez", get(livez_handler))
         .route("/health", get(health_handler).with_state(pool))
-        .route("/metrics", get(metrics_handler).with_state(prometheus_handle))
         .merge(auth_routes(user_repo.clone()));
+    if exposed.api_docs {
+        public_routes = public_routes
+            .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()));
+    }
+    if exposed.metrics {
+        public_routes = public_routes.route(
+            "/metrics",
+            get(metrics_handler).with_state(prometheus_handle),
+        );
+    }
 
     let protected_routes = Router::new()
         .merge(task_routes(task_repo))

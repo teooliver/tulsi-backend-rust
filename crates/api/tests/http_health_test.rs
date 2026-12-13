@@ -21,7 +21,13 @@ fn app_without_database() -> TestServer {
         jwt_secret: common::test_jwt_secret(),
         secure_cookies: true,
     };
-    let app = api::build_app(pool, None, common::prometheus_handle(), auth_config);
+    let app = api::build_app(
+        pool,
+        None,
+        common::prometheus_handle(),
+        auth_config,
+        api::ExposedEndpoints::default(),
+    );
     TestServer::new(app)
 }
 
