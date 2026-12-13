@@ -19,6 +19,7 @@ We evaluated several approaches for sharing Rust backend types with the TypeScri
 
 - **Swagger UI** at `/swagger-ui/` — interactive API documentation that any team member can use without reading code.
 - **OpenAPI JSON** at `/api-docs/openapi.json` — a machine-readable spec that can generate typed clients in any language, not just TypeScript.
+- Both are on by default and turned off in production with `API_DOCS_ENABLED=false`. The web client downloads the spec from a local server (`pnpm api:spec`), so nothing needs them there.
 - **TypeScript types** — generated on the frontend via `openapi-typescript`, including both data models and endpoint signatures (paths, parameters, response types).
 
 The tradeoff is more annotation work on the Rust side (`#[utoipa::path(...)]` on every handler), but since all our handlers follow consistent CRUD patterns, the annotations are repetitive and low-effort.

@@ -89,8 +89,8 @@ Public:
 |--------|------|-------------|
 | GET | `/health` | Health check that also pings the DB (`503` if unreachable) |
 | GET | `/livez` | Liveness check that never touches the DB; use it for uptime monitors so they don't keep Neon awake |
-| GET | `/metrics` | Prometheus metrics |
-| GET | `/swagger-ui` | OpenAPI / Swagger UI |
+| GET | `/metrics` | Prometheus metrics (off when `METRICS_ENABLED=false`, as in production) |
+| GET | `/swagger-ui` | OpenAPI / Swagger UI (off when `API_DOCS_ENABLED=false`, as in production) |
 | POST | `/auth/register` | Register a new user (the only way to create one); returns an access JWT and sets the `refresh_token` cookie |
 | POST | `/auth/login` | Log in; returns an access JWT and sets the `refresh_token` cookie |
 | POST | `/auth/refresh` | Exchange the `refresh_token` cookie for a new access JWT and a new cookie |
@@ -175,6 +175,7 @@ Defaults (overridable via env):
 - `JWT_SECRET` — read in `crates/server/src/main.rs`; when unset the server logs a warning and falls back to the public `api::DEV_JWT_SECRET` (`dev-secret-change-me`). Always set it in production.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` — optional; unset disables OTLP export
 - `COOKIE_SECURE` — defaults to `true`; set `false` only for plain-http local clients that won't send `Secure` cookies to localhost
+- `METRICS_ENABLED` / `API_DOCS_ENABLED` — default `true`; `false` removes `/metrics` / the API docs (`/swagger-ui`, `/api-docs/openapi.json`) from the app (`api::ExposedEndpoints`). Production sets both to `false` (`docs/adr/0006-production-turns-off-metrics-and-api-docs.md`)
 - `CORS_ALLOWED_ORIGINS` — comma-separated frontend origins allowed to send credentials; defaults to `http://localhost:5173`, the web client's pinned dev origin (its `vite.config.ts` uses `strictPort`)
 - `PORT` — defaults to `8080`
 

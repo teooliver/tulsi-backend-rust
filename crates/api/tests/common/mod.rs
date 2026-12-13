@@ -18,7 +18,13 @@ pub async fn setup_test_app() -> Router {
         jwt_secret: test_jwt_secret(),
         secure_cookies: true,
     };
-    api::build_app(pool, None, prometheus_handle, auth_config)
+    api::build_app(
+        pool,
+        None,
+        prometheus_handle,
+        auth_config,
+        api::ExposedEndpoints::default(),
+    )
 }
 
 /// Like `setup_test_app()`, but backed by a real Redis so the cache paths run.
@@ -58,7 +64,13 @@ pub async fn setup_cached_test_app_via(connect_url: &str) -> Router {
         jwt_secret: test_jwt_secret(),
         secure_cookies: true,
     };
-    api::build_app(pool, Some(cache), prometheus_handle(), auth_config)
+    api::build_app(
+        pool,
+        Some(cache),
+        prometheus_handle(),
+        auth_config,
+        api::ExposedEndpoints::default(),
+    )
 }
 
 /// The global Prometheus recorder, installed once per test binary and shared by

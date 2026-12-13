@@ -90,12 +90,27 @@ async fn main() {
         jwt_secret,
         secure_cookies,
     };
+    // On unless set to "false", like COOKIE_SECURE. Production turns both off:
+    // nothing scrapes /metrics there, and the web client fetches the OpenAPI
+    // spec from a local server (docs/deployment.md).
+    let exposed = api::ExposedEndpoints {
+        metrics: std::env::var("METRICS_ENABLED").map_or(true, |v| v != "false"),
+        api_docs: std::env::var("API_DOCS_ENABLED").map_or(true, |v| v != "false"),
+    };
+    tracing::info!(
+        "Public /metrics: {}. API docs (/swagger-ui, /api-docs/openapi.json): {}.",
+        if exposed.metrics { "on" } else { "off" },
+        if exposed.api_docs { "on" } else { "off" },
+    );
+
     let app = api::build_app(
         pool,
         redis_cache,
         observability.prometheus_handle.clone(),
         auth_config,
-    ).layer(cors_layer());
+        exposed,
+    )
+    .layer(cors_layer());
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
     let addr = format!("0.0.0.0:{port}");

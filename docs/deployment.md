@@ -55,7 +55,9 @@ per request, so the distance is paid several times per request.
 [Neon regions](https://neon.com/docs/introduction/regions))
 
 Latency between Amsterdam and Frankfurt/London was not measured. Check it after
-the first deploy (the request duration metrics at `/metrics` will show it).
+the first deploy. Production turns `/metrics` off (ADR 0006), so its request
+duration metrics aren't available there; time requests from outside, or turn
+`/metrics` back on behind a token.
 
 ## Cost and the spending cap
 
@@ -150,6 +152,8 @@ so the repo keeps no Railway config for now.
    - `CORS_ALLOWED_ORIGINS`: see [Domains and cookies](#domains-and-cookies)
    - `PORT=8080`: set it explicitly. Railway's docs don't say whether it
      injects `PORT`, so don't rely on it, and point the domain at port 8080.
+   - `METRICS_ENABLED=false` and `API_DOCS_ENABLED=false`: see
+     [`/metrics` and the API docs are off](#metrics-and-the-api-docs-are-off)
    - Leave `COOKIE_SECURE` unset; it defaults to `true`, which is correct
      because Railway serves HTTPS.
 4. **Keep it always on.** Don't enable *Serverless* (app sleeping). It also
@@ -180,10 +184,22 @@ them at **`/livez`**, which returns `200 ok` without touching the database.
 [`OBSERVABILITY.md`](../OBSERVABILITY.md#livez-and-health) explains when to
 use which.
 
-### `/metrics` is public
+### `/metrics` and the API docs are off
 
-Once deployed, anyone can read it. Block it at the edge (a Cloudflare rule on
-`api.<domain>/metrics`, which needs the orange cloud) or put it behind auth.
+Both are public routes, so on Railway anyone could read them. Railway can't
+block a path; its domain forwards every request to the app. So the app leaves
+them out when `METRICS_ENABLED=false` and `API_DOCS_ENABLED=false`, and they
+answer like any unknown path.
+
+- **`/metrics`:** nothing scrapes production yet. To collect production
+  metrics later, protect it instead of turning it off (for example a
+  `METRICS_TOKEN` the scraper sends as a bearer token), since a Cloudflare rule
+  wouldn't cover the `*.up.railway.app` address.
+- **`/swagger-ui` and `/api-docs/openapi.json`:** the web client downloads the
+  spec from a local server (`pnpm api:spec`), so production doesn't need them.
+
+Why, the alternatives, and how to turn them back on:
+[ADR 0006](adr/0006-production-turns-off-metrics-and-api-docs.md).
 
 ## Redis: not needed at launch
 
