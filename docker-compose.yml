@@ -76,6 +76,8 @@ services:
       DATABASE_URL: postgres://db_user_test:12345@db:5432/tulsi_test_db?sslmode=verify-full&sslrootcert=/certs/ca.crt
       REDIS_URL: redis://redis:6379
       JWT_SECRET: change-me-in-production
+      METRICS_ENABLED: "true"
+      API_DOCS_ENABLED: "true"
     volumes:
       - ./.dev-certs:/certs:ro
     ports:

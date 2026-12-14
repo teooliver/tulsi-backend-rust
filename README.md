@@ -50,8 +50,8 @@ Default environment (overridable):
 - `REDIS_URL` — `redis://localhost:6379` (optional; app runs without it)
 - `JWT_SECRET` — `dev-secret-change-me`, with a startup warning (set this in production)
 - `COOKIE_SECURE` — `true` (the `refresh_token` cookie is `Secure`)
-- `METRICS_ENABLED` — `true` (`/metrics` is served; production sets `false`)
-- `API_DOCS_ENABLED` — `true` (`/swagger-ui` and `/api-docs/openapi.json` are served; production sets `false`)
+- `METRICS_ENABLED` — `true` (`/metrics` is served; production sets `false`). Unset logs a warning; `make run` sets it
+- `API_DOCS_ENABLED` — `true` (`/swagger-ui` and `/api-docs/openapi.json` are served; production sets `false`). Unset logs a warning; `make run` sets it
 - `CORS_ALLOWED_ORIGINS` — `http://localhost:5173` (where `tulsi-web` always runs in dev)
 - `PORT` — `8080`
 
