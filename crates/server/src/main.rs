@@ -90,12 +90,14 @@ async fn main() {
         jwt_secret,
         secure_cookies,
     };
-    // On unless set to "false", like COOKIE_SECURE. Production turns both off:
-    // nothing scrapes /metrics there, and the web client fetches the OpenAPI
-    // spec from a local server (docs/deployment.md).
+    // Production turns both off: nothing scrapes /metrics there, and the web
+    // client fetches the OpenAPI spec from a local server (ADR 0006).
     let exposed = api::ExposedEndpoints {
-        metrics: std::env::var("METRICS_ENABLED").map_or(true, |v| v != "false"),
-        api_docs: std::env::var("API_DOCS_ENABLED").map_or(true, |v| v != "false"),
+        metrics: endpoint_enabled("METRICS_ENABLED", "/metrics"),
+        api_docs: endpoint_enabled(
+            "API_DOCS_ENABLED",
+            "the API docs (/swagger-ui, /api-docs/openapi.json)",
+        ),
     };
     tracing::info!(
         "Public /metrics: {}. API docs (/swagger-ui, /api-docs/openapi.json): {}.",
@@ -156,6 +158,24 @@ async fn shutdown_signal() {
 
 /// Where the web client (`clients/tulsi-web`) runs in development. Its Vite
 /// config pins this origin with `strictPort`.
+/// Reads an `*_ENABLED` switch for a public endpoint: on unless set to exactly
+/// `false`, like `COOKIE_SECURE`. Unset also means on, but logs a warning, so
+/// a production deploy that forgets the variable, or misspells its name,
+/// shows up in the log. Local runs set it to `true` (`make run`) to stay quiet.
+fn endpoint_enabled(var: &str, endpoint: &str) -> bool {
+    match std::env::var(var) {
+        Ok(value) => value != "false",
+        Err(_) => {
+            tracing::warn!(
+                "{var} is not set: serving {endpoint} publicly. Production sets {var}=false \
+                 (docs/adr/0006-production-turns-off-metrics-and-api-docs.md); \
+                 set {var}=true to keep it on without this warning."
+            );
+            true
+        }
+    }
+}
+
 const DEV_FRONTEND_ORIGIN: &str = "http://localhost:5173";
 
 /// Frontend origins allowed to call the API with credentials (the refresh

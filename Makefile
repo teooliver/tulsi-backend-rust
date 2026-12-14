@@ -11,12 +11,16 @@ help:
 up:
 	docker compose up -d db db-test redis
 
+# The *_ENABLED switches are set so the server doesn't warn that they're unset
+# (ADR 0006); production sets both to false.
+LOCAL_ENDPOINTS = METRICS_ENABLED=true API_DOCS_ENABLED=true
+
 run:
-	cargo run -p server
+	$(LOCAL_ENDPOINTS) cargo run -p server
 
 # Fails before building if .env.local is missing (run `neon checkout dev`).
 run-neon:
-	@url="$$(./dev/neon-database-url.sh)" && DATABASE_URL="$$url" cargo run -p server
+	@url="$$(./dev/neon-database-url.sh)" && DATABASE_URL="$$url" $(LOCAL_ENDPOINTS) cargo run -p server
 
 seed-neon:
 	@url="$$(./dev/neon-database-url.sh)" && DATABASE_URL="$$url" cargo run -p seed
