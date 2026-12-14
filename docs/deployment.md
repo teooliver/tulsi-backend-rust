@@ -141,7 +141,13 @@ so the repo keeps no Railway config for now.
 ([config as code](https://docs.railway.com/reference/config-as-code))
 
 1. **Create the project** from the GitHub repo. Railway finds the `Dockerfile`
-   and builds it. Pick the region from the table above.
+   and builds it. Pick the region from the table above. Connect the repo
+   through Railway's GitHub App (install it on your account with access to the
+   repo), not by pasting the repo URL. The repo is public, so a pasted URL
+   builds fine, but Railway then gets no push notifications: the service's
+   Source settings show "Auto deploy unavailable" and "Could not load
+   branches", and new commits only deploy through **Check for updates**
+   (seen on the first deploy, 2026-12-13).
 2. **Deploys:** pushing to the connected branch deploys it. Turn on **Wait for
    CI** if a GitHub Actions workflow runs on that branch; deploys then wait for
    it and are skipped if it fails.
