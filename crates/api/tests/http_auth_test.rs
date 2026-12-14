@@ -52,6 +52,41 @@ async fn register_missing_fields_returns_422() {
 }
 
 #[tokio::test]
+async fn closed_registration_returns_403_and_creates_no_user() {
+    let pool = common::setup_test_db().await;
+    let server = TestServer::new(common::test_app(pool.clone(), false));
+
+    let response = server
+        .post("/auth/register")
+        .json(&json!({"name": "Alice", "email": "alice@test.com", "password": "secret123"}))
+        .await;
+
+    response.assert_status(StatusCode::FORBIDDEN);
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["error"], "Registration is closed.");
+    let users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email = $1")
+        .bind("alice@test.com")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(users, 0);
+}
+
+#[tokio::test]
+async fn existing_user_can_log_in_while_registration_is_closed() {
+    let pool = common::setup_test_db().await;
+    let open = TestServer::new(common::test_app(pool.clone(), true));
+    common::register_user(&open, "Alice", "alice@test.com").await;
+
+    let closed = TestServer::new(common::test_app(pool, false));
+    closed
+        .post("/auth/login")
+        .json(&json!({"email": "alice@test.com", "password": "test_password_123"}))
+        .await
+        .assert_status_ok();
+}
+
+#[tokio::test]
 async fn registered_user_can_log_in() {
     let server = setup().await;
     let user = common::register_user(&server, "Alice", "alice@test.com").await;

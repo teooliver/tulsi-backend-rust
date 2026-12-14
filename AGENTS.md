@@ -91,7 +91,7 @@ Public:
 | GET | `/livez` | Liveness check that never touches the DB; use it for uptime monitors so they don't keep Neon awake |
 | GET | `/metrics` | Prometheus metrics (off when `METRICS_ENABLED=false`, as in production) |
 | GET | `/swagger-ui` | OpenAPI / Swagger UI (off when `API_DOCS_ENABLED=false`, as in production) |
-| POST | `/auth/register` | Register a new user (the only way to create one); returns an access JWT and sets the `refresh_token` cookie |
+| POST | `/auth/register` | Register a new user (the only way to create one); returns an access JWT and sets the `refresh_token` cookie. 403 while registration is closed (`REGISTRATION_ENABLED`) |
 | POST | `/auth/login` | Log in; returns an access JWT and sets the `refresh_token` cookie |
 | POST | `/auth/refresh` | Exchange the `refresh_token` cookie for a new access JWT and a new cookie |
 | POST | `/auth/logout` | Revoke the current refresh token and clear the cookie |
@@ -176,6 +176,7 @@ Defaults (overridable via env):
 - `OTEL_EXPORTER_OTLP_ENDPOINT` — optional; unset disables OTLP export
 - `COOKIE_SECURE` — defaults to `true`; set `false` only for plain-http local clients that won't send `Secure` cookies to localhost
 - `METRICS_ENABLED` / `API_DOCS_ENABLED` — default `true` (unset logs a warning; `make run` sets both to `true`); `false` removes `/metrics` / the API docs (`/swagger-ui`, `/api-docs/openapi.json`) from the app (`api::ExposedEndpoints`). Production sets both to `false` (`docs/adr/0006-production-turns-off-metrics-and-api-docs.md`)
+- `REGISTRATION_ENABLED` — registration is **closed unless this is `true`**: otherwise `POST /auth/register` answers `403 {"error": "Registration is closed."}` and creates no User (`AuthConfig::registration_open`). Log in and existing Users are unaffected. `make run` and docker compose set it to `true`; production leaves it unset so strangers can't create accounts
 - `CORS_ALLOWED_ORIGINS` — comma-separated frontend origins allowed to send credentials; defaults to `http://localhost:5173`, the web client's pinned dev origin (its `vite.config.ts` uses `strictPort`)
 - `PORT` — defaults to `8080`
 

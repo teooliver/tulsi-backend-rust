@@ -60,18 +60,26 @@ async fn start_session(
     Ok((jar, Json(AuthResponse { token, user })))
 }
 
+/// Whether `POST /auth/register` creates Users (`AuthConfig::registration_open`).
+#[derive(Clone, Copy, Debug)]
+pub struct Registration {
+    pub open: bool,
+}
+
 #[utoipa::path(
     post,
     path = "/auth/register",
     request_body = RegisterRequest,
     responses(
         (status = 201, description = "User registered. Returns an access token; sets the httpOnly `refresh_token` cookie", body = AuthResponse),
+        (status = 403, description = "Registration is closed (`REGISTRATION_ENABLED` is not `true`)"),
         (status = 409, description = "Email already exists"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Auth"
 )]
 pub async fn register(
+    Extension(registration): Extension<Registration>,
     Extension(jwt_secret): Extension<JwtSecret>,
     Extension(refresh_tokens): Extension<Arc<RefreshTokenRepository>>,
     Extension(cookies): Extension<CookieSettings>,
@@ -79,6 +87,10 @@ pub async fn register(
     jar: CookieJar,
     Json(input): Json<RegisterRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
+    if !registration.open {
+        return Err(error(StatusCode::FORBIDDEN, "Registration is closed."));
+    }
+
     let existing = repo.find_by_email(&input.email).await.map_err(|_| internal_error())?;
     if existing.is_some() {
         return Err(error(StatusCode::CONFLICT, "Email already exists"));

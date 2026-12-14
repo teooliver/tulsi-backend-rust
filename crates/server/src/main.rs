@@ -86,9 +86,18 @@ async fn main() {
 
     let secure_cookies = std::env::var("COOKIE_SECURE").map_or(true, |v| v != "false");
 
+    // Closed unless explicitly opened, so a deploy that forgets the variable
+    // doesn't let strangers create accounts.
+    let registration_open = std::env::var("REGISTRATION_ENABLED").is_ok_and(|v| v == "true");
+    tracing::info!(
+        "Registration (POST /auth/register): {}.",
+        if registration_open { "open" } else { "closed; set REGISTRATION_ENABLED=true to open it" },
+    );
+
     let auth_config = api::AuthConfig {
         jwt_secret,
         secure_cookies,
+        registration_open,
     };
     // Production turns both off: nothing scrapes /metrics there, and the web
     // client fetches the OpenAPI spec from a local server (ADR 0006).

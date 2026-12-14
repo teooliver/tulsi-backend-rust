@@ -12,8 +12,9 @@ up:
 	docker compose up -d db db-test redis
 
 # The *_ENABLED switches are set so the server doesn't warn that they're unset
-# (ADR 0006); production sets both to false.
-LOCAL_ENDPOINTS = METRICS_ENABLED=true API_DOCS_ENABLED=true
+# (ADR 0006); production sets both to false. Registration is closed unless
+# REGISTRATION_ENABLED=true, so local runs open it.
+LOCAL_ENDPOINTS = METRICS_ENABLED=true API_DOCS_ENABLED=true REGISTRATION_ENABLED=true
 
 run:
 	$(LOCAL_ENDPOINTS) cargo run -p server
