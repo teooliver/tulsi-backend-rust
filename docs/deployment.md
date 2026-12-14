@@ -162,6 +162,9 @@ so the repo keeps no Railway config for now.
      [`/metrics` and the API docs are off](#metrics-and-the-api-docs-are-off)
    - Leave `COOKIE_SECURE` unset; it defaults to `true`, which is correct
      because Railway serves HTTPS.
+   - Leave `REGISTRATION_ENABLED` unset to keep registration closed: nobody
+     can create an account, and existing Users still log in. Set it to `true`
+     (Railway redeploys) to let someone register, then remove it again.
 4. **Keep it always on.** Don't enable *Serverless* (app sleeping). It also
    wouldn't work well here: Railway decides a service is idle by watching its
    outbound traffic, including database connections, which the sqlx pool

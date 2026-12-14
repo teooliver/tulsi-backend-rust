@@ -52,6 +52,7 @@ Default environment (overridable):
 - `COOKIE_SECURE` — `true` (the `refresh_token` cookie is `Secure`)
 - `METRICS_ENABLED` — `true` (`/metrics` is served; production sets `false`). Unset logs a warning; `make run` sets it
 - `API_DOCS_ENABLED` — `true` (`/swagger-ui` and `/api-docs/openapi.json` are served; production sets `false`). Unset logs a warning; `make run` sets it
+- `REGISTRATION_ENABLED` — unset: registration is closed (`POST /auth/register` answers 403). `true` opens it; `make run` sets it
 - `CORS_ALLOWED_ORIGINS` — `http://localhost:5173` (where `tulsi-web` always runs in dev)
 - `PORT` — `8080`
 

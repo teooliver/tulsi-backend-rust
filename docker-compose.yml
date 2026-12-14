@@ -78,6 +78,7 @@ services:
       JWT_SECRET: change-me-in-production
       METRICS_ENABLED: "true"
       API_DOCS_ENABLED: "true"
+      REGISTRATION_ENABLED: "true"
     volumes:
       - ./.dev-certs:/certs:ro
     ports:

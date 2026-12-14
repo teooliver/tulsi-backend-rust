@@ -23,6 +23,7 @@ fn app_exposing(exposed: api::ExposedEndpoints) -> TestServer {
     let auth_config = api::AuthConfig {
         jwt_secret: common::test_jwt_secret(),
         secure_cookies: true,
+        registration_open: true,
     };
     let app = api::build_app(
         pool,

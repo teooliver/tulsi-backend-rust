@@ -164,6 +164,9 @@ pub struct AuthConfig {
     pub jwt_secret: String,
     /// Whether the `refresh_token` cookie gets the `Secure` attribute (`COOKIE_SECURE`).
     pub secure_cookies: bool,
+    /// Whether `POST /auth/register` creates Users (`REGISTRATION_ENABLED`).
+    /// When closed it answers 403; Log in and every other route are unchanged.
+    pub registration_open: bool,
 }
 
 /// Public endpoints that production can turn off. Both are on by default, for
@@ -197,6 +200,9 @@ pub fn build_app(
     let jwt_secret = JwtSecret(auth_config.jwt_secret.into());
     let cookie_settings = refresh_cookie::CookieSettings {
         secure: auth_config.secure_cookies,
+    };
+    let registration = handlers::auth_handler::Registration {
+        open: auth_config.registration_open,
     };
     let refresh_token_repo = Arc::new(RefreshTokenRepository::new(pool.clone()));
 
@@ -242,6 +248,7 @@ pub fn build_app(
         .layer(Extension(jwt_secret))
         .layer(Extension(refresh_token_repo))
         .layer(Extension(cookie_settings))
+        .layer(Extension(registration))
         .layer(middleware::from_fn(track_http_metrics))
         .layer(TraceLayer::new_for_http());
 

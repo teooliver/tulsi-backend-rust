@@ -12,16 +12,23 @@ use uuid::Uuid;
 // This is a common pattern for test helper modules — Rust's dead code analysis doesn't see cross-file usage within the `tests/` directory.
 #[allow(dead_code)]
 pub async fn setup_test_app() -> Router {
-    let pool = setup_test_db().await;
-    let prometheus_handle = prometheus_handle();
+    test_app(setup_test_db().await, true)
+}
+
+/// The app on `pool`, without Redis. Registration is open in every other test
+/// app; `registration_open: false` is what production runs unless
+/// `REGISTRATION_ENABLED=true`.
+#[allow(dead_code)]
+pub fn test_app(pool: PgPool, registration_open: bool) -> Router {
     let auth_config = api::AuthConfig {
         jwt_secret: test_jwt_secret(),
         secure_cookies: true,
+        registration_open,
     };
     api::build_app(
         pool,
         None,
-        prometheus_handle,
+        prometheus_handle(),
         auth_config,
         api::ExposedEndpoints::default(),
     )
@@ -63,6 +70,7 @@ pub async fn setup_cached_test_app_via(connect_url: &str) -> Router {
     let auth_config = api::AuthConfig {
         jwt_secret: test_jwt_secret(),
         secure_cookies: true,
+        registration_open: true,
     };
     api::build_app(
         pool,
