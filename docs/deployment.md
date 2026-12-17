@@ -155,7 +155,9 @@ so the repo keeps no Railway config for now.
 3. **Variables** (service → Variables):
    - `DATABASE_URL`: Neon direct URL with `?sslmode=verify-full`
    - `JWT_SECRET`: without it the server falls back to the public dev secret
-   - `CORS_ALLOWED_ORIGINS`: see [Domains and cookies](#domains-and-cookies)
+   - `CORS_ALLOWED_ORIGINS`: every address the web client is served from, see
+     [Domains and cookies](#domains-and-cookies). Production is
+     `https://app.tulsi.work,https://www.tulsi.work,http://localhost:5173`.
    - `PORT=8080`: set it explicitly. Railway's docs don't say whether it
      injects `PORT`, so don't rely on it, and point the domain at port 8080.
    - `METRICS_ENABLED=false` and `API_DOCS_ENABLED=false`: see
@@ -315,7 +317,9 @@ Steps (swap in the real domain for `example.com`):
 4. **Configure the backend.** Set the Railway variable
    `CORS_ALLOWED_ORIGINS=https://app.example.com`. To keep local development
    working against the deployed API, list both origins:
-   `https://app.example.com,http://localhost:5173`.
+   `https://app.example.com,http://localhost:5173`. If the frontend is served
+   from more than one address (say `www.example.com` as well), list each one:
+   an origin is the full address, so allowing `app` doesn't allow `www`.
 5. **Configure the frontend.**
    - Set the API base URL to `https://api.example.com`. Don't use the
      `up.railway.app` address, or you're cross-site again.
