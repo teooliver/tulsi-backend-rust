@@ -2,7 +2,9 @@ mod common;
 
 use models::project::{CreateProject, UpdateProject};
 use models::task::CreateTask;
-use repositories::project_repository::{DeleteProjectOutcome, ProjectRepository, UpdateProjectOutcome};
+use repositories::project_repository::{
+    DeleteProjectOutcome, ProjectRepository, UpdateProjectOutcome,
+};
 use repositories::task_repository::TaskRepository;
 use uuid::Uuid;
 
@@ -191,15 +193,19 @@ async fn test_find_tasks() {
 
     for title in ["Task 1", "Task 2"] {
         task_repo
-            .create(author, CreateTask {
-                title: title.to_string(),
-                description: None,
-                project_id: project.id,
-                assigned_to: None,
-                column_id: None,
-            })
+            .create(
+                author,
+                CreateTask {
+                    title: title.to_string(),
+                    description: None,
+                    project_id: project.id,
+                    assigned_to: None,
+                    column_id: None,
+                },
+            )
             .await
-            .unwrap().unwrap();
+            .unwrap()
+            .unwrap();
     }
 
     let tasks = project_repo.find_tasks(project.id).await.unwrap();
@@ -221,7 +227,11 @@ async fn test_create_project_keeps_prefix() {
     let repo = setup().await;
 
     let project = repo
-        .create(CreateProject { name: "Web".to_string(), prefix: "WEB".to_string(), description: None })
+        .create(CreateProject {
+            name: "Web".to_string(),
+            prefix: "WEB".to_string(),
+            description: None,
+        })
         .await
         .unwrap();
 
@@ -231,7 +241,11 @@ async fn test_create_project_keeps_prefix() {
 #[tokio::test]
 async fn test_create_project_duplicate_prefix_is_unique_violation() {
     let repo = setup().await;
-    let input = || CreateProject { name: "Web".to_string(), prefix: "WEB".to_string(), description: None };
+    let input = || CreateProject {
+        name: "Web".to_string(),
+        prefix: "WEB".to_string(),
+        description: None,
+    };
     repo.create(input()).await.unwrap();
 
     let err = repo.create(input()).await.unwrap_err();
@@ -246,10 +260,18 @@ async fn test_delete_project_with_tasks_is_refused() {
     let project_repo = ProjectRepository::new(pool.clone(), None);
     let task_repo = TaskRepository::new(pool, None);
     let project = project_repo
-        .create(CreateProject { name: "P".to_string(), prefix: common::unique_prefix(), description: None })
+        .create(CreateProject {
+            name: "P".to_string(),
+            prefix: common::unique_prefix(),
+            description: None,
+        })
         .await
         .unwrap();
-    task_repo.create(author, new_task("Live", project.id)).await.unwrap().unwrap();
+    task_repo
+        .create(author, new_task("Live", project.id))
+        .await
+        .unwrap()
+        .unwrap();
 
     let deleted = project_repo.delete(project.id).await.unwrap();
 
@@ -264,13 +286,24 @@ async fn test_delete_project_with_only_deleted_tasks_keeps_their_references() {
     let project_repo = ProjectRepository::new(pool.clone(), None);
     let task_repo = TaskRepository::new(pool.clone(), None);
     let project = project_repo
-        .create(CreateProject { name: "Old".to_string(), prefix: "OLD".to_string(), description: None })
+        .create(CreateProject {
+            name: "Old".to_string(),
+            prefix: "OLD".to_string(),
+            description: None,
+        })
         .await
         .unwrap();
-    let task = task_repo.create(author, new_task("Gone", project.id)).await.unwrap().unwrap();
+    let task = task_repo
+        .create(author, new_task("Gone", project.id))
+        .await
+        .unwrap()
+        .unwrap();
     task_repo.delete(task.id).await.unwrap();
 
-    assert_eq!(project_repo.delete(project.id).await.unwrap(), DeleteProjectOutcome::Deleted);
+    assert_eq!(
+        project_repo.delete(project.id).await.unwrap(),
+        DeleteProjectOutcome::Deleted
+    );
 
     let (project_id, reference): (Option<Uuid>, String) =
         sqlx::query_as("SELECT project_id, reference FROM tasks WHERE id = $1")
@@ -283,15 +316,27 @@ async fn test_delete_project_with_only_deleted_tasks_keeps_their_references() {
 
     // A new Project taking the freed prefix continues its count.
     let reborn = project_repo
-        .create(CreateProject { name: "New".to_string(), prefix: "OLD".to_string(), description: None })
+        .create(CreateProject {
+            name: "New".to_string(),
+            prefix: "OLD".to_string(),
+            description: None,
+        })
         .await
         .unwrap();
-    let next = task_repo.create(author, new_task("New", reborn.id)).await.unwrap().unwrap();
+    let next = task_repo
+        .create(author, new_task("New", reborn.id))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(next.reference, "OLD-2");
 }
 
 fn new_prefix(prefix: &str) -> UpdateProject {
-    UpdateProject { name: None, description: None, prefix: Some(prefix.to_string()) }
+    UpdateProject {
+        name: None,
+        description: None,
+        prefix: Some(prefix.to_string()),
+    }
 }
 
 #[tokio::test]
@@ -301,18 +346,29 @@ async fn test_update_prefix_while_project_has_no_tasks() {
     let project_repo = ProjectRepository::new(pool.clone(), None);
     let task_repo = TaskRepository::new(pool, None);
     let project = project_repo
-        .create(CreateProject { name: "Website".to_string(), prefix: "WEBS".to_string(), description: None })
+        .create(CreateProject {
+            name: "Website".to_string(),
+            prefix: "WEBS".to_string(),
+            description: None,
+        })
         .await
         .unwrap();
 
-    let updated = project_repo.update(project.id, new_prefix("WEB")).await.unwrap();
+    let updated = project_repo
+        .update(project.id, new_prefix("WEB"))
+        .await
+        .unwrap();
     let UpdateProjectOutcome::Updated(updated) = updated else {
         panic!("expected Updated, got {updated:?}");
     };
     assert_eq!(updated.prefix, "WEB");
 
     // The next Task uses the new prefix.
-    let task = task_repo.create(author, new_task("First", project.id)).await.unwrap().unwrap();
+    let task = task_repo
+        .create(author, new_task("First", project.id))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(task.reference, "WEB-1");
 }
 
@@ -323,20 +379,37 @@ async fn test_update_prefix_refused_once_project_has_tasks() {
     let project_repo = ProjectRepository::new(pool.clone(), None);
     let task_repo = TaskRepository::new(pool, None);
     let project = project_repo
-        .create(CreateProject { name: "Website".to_string(), prefix: "WEB".to_string(), description: None })
+        .create(CreateProject {
+            name: "Website".to_string(),
+            prefix: "WEB".to_string(),
+            description: None,
+        })
         .await
         .unwrap();
-    let task = task_repo.create(author, new_task("First", project.id)).await.unwrap().unwrap();
+    let task = task_repo
+        .create(author, new_task("First", project.id))
+        .await
+        .unwrap()
+        .unwrap();
 
-    let outcome = project_repo.update(project.id, new_prefix("SITE")).await.unwrap();
+    let outcome = project_repo
+        .update(project.id, new_prefix("SITE"))
+        .await
+        .unwrap();
     assert!(matches!(outcome, UpdateProjectOutcome::HasTasks));
 
     // Deleted Tasks count too: their References use the prefix.
     task_repo.delete(task.id).await.unwrap();
-    let outcome = project_repo.update(project.id, new_prefix("SITE")).await.unwrap();
+    let outcome = project_repo
+        .update(project.id, new_prefix("SITE"))
+        .await
+        .unwrap();
     assert!(matches!(outcome, UpdateProjectOutcome::HasTasks));
 
     // Sending the current prefix again is not a change.
-    let outcome = project_repo.update(project.id, new_prefix("WEB")).await.unwrap();
+    let outcome = project_repo
+        .update(project.id, new_prefix("WEB"))
+        .await
+        .unwrap();
     assert!(matches!(outcome, UpdateProjectOutcome::Updated(_)));
 }

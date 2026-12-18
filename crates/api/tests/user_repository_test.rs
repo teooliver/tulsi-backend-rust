@@ -15,10 +15,7 @@ async fn setup() -> UserRepository {
 async fn test_create_user() {
     let repo = setup().await;
 
-    let user = repo
-        .create("Alice", "alice@example.com", "")
-        .await
-        .unwrap();
+    let user = repo.create("Alice", "alice@example.com", "").await.unwrap();
 
     assert_eq!(user.name, "Alice");
     assert_eq!(user.email, "alice@example.com");
@@ -28,13 +25,9 @@ async fn test_create_user() {
 async fn test_create_user_duplicate_email_fails() {
     let repo = setup().await;
 
-    repo.create("Alice", "dupe@example.com", "")
-    .await
-    .unwrap();
+    repo.create("Alice", "dupe@example.com", "").await.unwrap();
 
-    let result = repo
-        .create("Bob", "dupe@example.com", "")
-        .await;
+    let result = repo.create("Bob", "dupe@example.com", "").await;
 
     assert!(result.is_err());
 }
@@ -47,11 +40,9 @@ async fn test_find_all() {
     assert!(users.is_empty());
 
     repo.create("Alice", "alice_all@example.com", "")
-    .await
-    .unwrap();
-    repo.create("Bob", "bob_all@example.com", "")
-    .await
-    .unwrap();
+        .await
+        .unwrap();
+    repo.create("Bob", "bob_all@example.com", "").await.unwrap();
 
     let users = repo.find_all().await.unwrap();
     assert_eq!(users.len(), 2);
@@ -164,15 +155,19 @@ async fn test_find_tasks() {
 
     for title in ["Task 1", "Task 2"] {
         task_repo
-            .create(author, CreateTask {
-                title: title.to_string(),
-                description: None,
-                project_id: project,
-                assigned_to: Some(user.id),
-                column_id: None,
-            })
+            .create(
+                author,
+                CreateTask {
+                    title: title.to_string(),
+                    description: None,
+                    project_id: project,
+                    assigned_to: Some(user.id),
+                    column_id: None,
+                },
+            )
             .await
-            .unwrap().unwrap();
+            .unwrap()
+            .unwrap();
     }
 
     let tasks = user_repo.find_tasks(user.id).await.unwrap();

@@ -1,10 +1,10 @@
+use crate::update_field::reject_null;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use sqlx::types::Json;
 use utoipa::ToSchema;
 use uuid::Uuid;
-use crate::update_field::reject_null;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct SavedViewFilters {

@@ -27,6 +27,7 @@ cargo test -p api --test http_task_test create_task        # single test by name
 
 ## Gotchas
 
+- Run `cargo fmt --all` before every commit. The repo uses rustfmt's default style (no `rustfmt.toml`); the pre-commit hook in `.githooks/` (enabled by `make hooks`) and the `fmt` GitHub workflow both reject unformatted code. Writing files with Edit/Write skips format-on-save, so format explicitly.
 - `default-members = ["crates/server"]` in the root `Cargo.toml`: a bare `cargo test` / `cargo build` only covers the `server` crate. Use `--workspace` or `-p api` to run the integration tests.
 - Integration tests are fully serialized via a Postgres advisory lock in `crates/api/tests/common/mod.rs` and wipe the DB with a `TRUNCATE` before each test. When adding a new table that isn't reachable via `CASCADE` from the listed tables, add it to that `TRUNCATE` statement. Background in `docs/test-database.md`.
 - Tasks are never physically deleted: `DELETE /tasks/{id}` sets `deleted_at`. Any new query reading or updating `tasks` must add `deleted_at IS NULL` (see `docs/adr/0001-deleted-tasks-are-kept.md`).

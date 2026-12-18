@@ -295,10 +295,7 @@ async fn attach_label_nonexistent_task_returns_404() {
     let label_id = label["id"].as_str().unwrap();
 
     server
-        .post(&format!(
-            "/tasks/{}/labels/{label_id}",
-            Uuid::new_v4()
-        ))
+        .post(&format!("/tasks/{}/labels/{label_id}", Uuid::new_v4()))
         .add_header(header::AUTHORIZATION, bearer(&token))
         .await
         .assert_status(StatusCode::NOT_FOUND);
@@ -312,10 +309,7 @@ async fn attach_nonexistent_label_returns_404() {
     let task_id = task["id"].as_str().unwrap();
 
     server
-        .post(&format!(
-            "/tasks/{task_id}/labels/{}",
-            Uuid::new_v4()
-        ))
+        .post(&format!("/tasks/{task_id}/labels/{}", Uuid::new_v4()))
         .add_header(header::AUTHORIZATION, bearer(&token))
         .await
         .assert_status(StatusCode::NOT_FOUND);
@@ -389,7 +383,10 @@ async fn label_endpoints_require_auth() {
     let fake_task = Uuid::new_v4();
     let fake_label = Uuid::new_v4();
 
-    server.get("/labels").await.assert_status(StatusCode::UNAUTHORIZED);
+    server
+        .get("/labels")
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
     server
         .post("/labels")
         .json(&json!({"name": "x"}))

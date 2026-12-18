@@ -20,11 +20,13 @@ pub fn label_routes(repo: Arc<LabelRepository>) -> Router {
                 .put(label_handler::update_label)
                 .delete(label_handler::delete_label),
         )
-        .route("/tasks/{task_id}/labels", get(label_handler::list_task_labels))
+        .route(
+            "/tasks/{task_id}/labels",
+            get(label_handler::list_task_labels),
+        )
         .route(
             "/tasks/{task_id}/labels/{label_id}",
-            post(label_handler::attach_label_to_task)
-                .delete(label_handler::detach_label_from_task),
+            post(label_handler::attach_label_to_task).delete(label_handler::detach_label_from_task),
         )
         .with_state(repo)
 }

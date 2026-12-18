@@ -78,7 +78,8 @@ async fn full_user_journey() {
         .iter()
         .map(|t| t["id"].as_str().unwrap().to_string())
         .collect();
-    let expected_ids: std::collections::HashSet<String> = labeled_task_ids.iter().cloned().collect();
+    let expected_ids: std::collections::HashSet<String> =
+        labeled_task_ids.iter().cloned().collect();
     assert_eq!(returned_ids, expected_ids);
 
     // 5. Create a board with Todo / In Progress / Done columns
@@ -133,7 +134,8 @@ async fn full_user_journey() {
         .await
         .assert_status_ok();
 
-    let counts_after_first_move = column_counts(&server, &board_id, &[&todo_id, &in_progress_id, &done_id]).await;
+    let counts_after_first_move =
+        column_counts(&server, &board_id, &[&todo_id, &in_progress_id, &done_id]).await;
     assert_eq!(counts_after_first_move, [2, 1, 0]);
 
     // Task 1: Todo -> In Progress -> Done
@@ -149,7 +151,8 @@ async fn full_user_journey() {
         .assert_status_ok();
 
     // 8. Final state: 1 in Todo, 1 in In Progress, 1 in Done
-    let final_counts = column_counts(&server, &board_id, &[&todo_id, &in_progress_id, &done_id]).await;
+    let final_counts =
+        column_counts(&server, &board_id, &[&todo_id, &in_progress_id, &done_id]).await;
     assert_eq!(final_counts, [1, 1, 1]);
 
     let done_tasks: Vec<serde_json::Value> = server

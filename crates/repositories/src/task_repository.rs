@@ -24,10 +24,11 @@ impl TaskRepository {
             }
         }
 
-        let tasks =
-            sqlx::query_as::<_, Task>("SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY created_at DESC")
-                .fetch_all(&self.pool)
-                .await?;
+        let tasks = sqlx::query_as::<_, Task>(
+            "SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY created_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
 
         if let Some(cache) = &self.cache {
             cache.set(keys::TASKS_ALL, &tasks).await;
@@ -45,10 +46,11 @@ impl TaskRepository {
             }
         }
 
-        let task = sqlx::query_as::<_, Task>("SELECT * FROM tasks WHERE id = $1 AND deleted_at IS NULL")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let task =
+            sqlx::query_as::<_, Task>("SELECT * FROM tasks WHERE id = $1 AND deleted_at IS NULL")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
 
         if let (Some(cache), Some(task)) = (&self.cache, &task) {
             cache.set(&key, task).await;
@@ -74,7 +76,11 @@ impl TaskRepository {
     /// Project from being deleted meanwhile. A rolled-back insert leaves a gap.
     ///
     /// A Task created in a Column goes to the bottom of it.
-    pub async fn create(&self, author: Uuid, input: CreateTask) -> Result<Option<Task>, sqlx::Error> {
+    pub async fn create(
+        &self,
+        author: Uuid,
+        input: CreateTask,
+    ) -> Result<Option<Task>, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
         let position = match input.column_id {
@@ -188,7 +194,9 @@ impl TaskRepository {
         };
 
         if let Some(cache) = &self.cache {
-            cache.delete(&task_keys(&[old, TaskPlacement::from(&task)])).await;
+            cache
+                .delete(&task_keys(&[old, TaskPlacement::from(&task)]))
+                .await;
         }
 
         Ok(Some(task))

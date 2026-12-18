@@ -23,10 +23,9 @@ impl BoardRepository {
             }
         }
 
-        let boards =
-            sqlx::query_as::<_, Board>("SELECT * FROM boards ORDER BY created_at DESC")
-                .fetch_all(&self.pool)
-                .await?;
+        let boards = sqlx::query_as::<_, Board>("SELECT * FROM boards ORDER BY created_at DESC")
+            .fetch_all(&self.pool)
+            .await?;
 
         if let Some(cache) = &self.cache {
             cache.set(keys::BOARDS_ALL, &boards).await;
@@ -72,11 +71,7 @@ impl BoardRepository {
         Ok(board)
     }
 
-    pub async fn update(
-        &self,
-        id: Uuid,
-        input: UpdateBoard,
-    ) -> Result<Option<Board>, sqlx::Error> {
+    pub async fn update(&self, id: Uuid, input: UpdateBoard) -> Result<Option<Board>, sqlx::Error> {
         let board = sqlx::query_as::<_, Board>(
             "UPDATE boards SET
                 name = COALESCE($2, name),

@@ -101,10 +101,7 @@ async fn create_task_with_nonexistent_user_returns_500() {
 async fn wrong_type_for_field_returns_422() {
     let server = setup().await;
 
-    let response = server
-        .post("/tasks")
-        .json(&json!({"title": 12345}))
-        .await;
+    let response = server.post("/tasks").json(&json!({"title": 12345})).await;
 
     response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
 }

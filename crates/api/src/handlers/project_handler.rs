@@ -107,7 +107,11 @@ pub async fn update_project(
     Path(id): Path<Uuid>,
     Json(input): Json<UpdateProject>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    if input.prefix.as_deref().is_some_and(|prefix| !is_valid_prefix(prefix)) {
+    if input
+        .prefix
+        .as_deref()
+        .is_some_and(|prefix| !is_valid_prefix(prefix))
+    {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
 

@@ -62,11 +62,7 @@ impl ColumnRepository {
         Ok(column)
     }
 
-    pub async fn create(
-        &self,
-        board_id: Uuid,
-        input: CreateColumn,
-    ) -> Result<Column, sqlx::Error> {
+    pub async fn create(&self, board_id: Uuid, input: CreateColumn) -> Result<Column, sqlx::Error> {
         let column = sqlx::query_as::<_, Column>(
             "INSERT INTO columns (name, position, board_id) VALUES ($1, COALESCE($2, 0), $3) RETURNING *",
         )
@@ -261,11 +257,17 @@ impl ColumnRepository {
             // A Position isn't part of a Task's JSON, so only the Column lists
             // change for the Tasks that shifted.
             let new = TaskPlacement::from(&task);
-            let old = TaskPlacement { column_id: old_column_id, ..new };
+            let old = TaskPlacement {
+                column_id: old_column_id,
+                ..new
+            };
             cache.delete(&task_keys(&[old, new])).await;
         }
 
-        Ok(MoveTaskOutcome::Moved { old_column_id, task })
+        Ok(MoveTaskOutcome::Moved {
+            old_column_id,
+            task,
+        })
     }
 }
 

@@ -1,5 +1,5 @@
-use sqlx::{PgPool, Postgres, QueryBuilder};
 use sqlx::types::Json;
+use sqlx::{PgPool, Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use cache::RedisCache;
@@ -71,7 +71,11 @@ impl SavedViewRepository {
         Ok(saved_view)
     }
 
-    pub async fn create(&self, owner_id: Uuid, input: CreateSavedView) -> Result<SavedView, sqlx::Error> {
+    pub async fn create(
+        &self,
+        owner_id: Uuid,
+        input: CreateSavedView,
+    ) -> Result<SavedView, sqlx::Error> {
         let saved_view = sqlx::query_as::<_, SavedView>(
             "INSERT INTO saved_views (name, description, owner_id, filters)
              VALUES ($1, $2, $3, $4)
@@ -117,10 +121,7 @@ impl SavedViewRepository {
 
         if let Some(cache) = &self.cache {
             cache
-                .delete(&[
-                    &keys::saved_view(id),
-                    &keys::owner_saved_views(owner_id),
-                ])
+                .delete(&[&keys::saved_view(id), &keys::owner_saved_views(owner_id)])
                 .await;
         }
 
@@ -136,10 +137,7 @@ impl SavedViewRepository {
 
         if let Some(cache) = &self.cache {
             cache
-                .delete(&[
-                    &keys::saved_view(id),
-                    &keys::owner_saved_views(owner_id),
-                ])
+                .delete(&[&keys::saved_view(id), &keys::owner_saved_views(owner_id)])
                 .await;
         }
 

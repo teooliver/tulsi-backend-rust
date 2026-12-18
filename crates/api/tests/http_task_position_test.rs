@@ -20,7 +20,11 @@ struct Board {
 async fn setup() -> Board {
     let server = common::authed_server().await;
     let project = common::create_project(&server).await;
-    let board: Value = server.post("/boards").json(&json!({"name": "B"})).await.json();
+    let board: Value = server
+        .post("/boards")
+        .json(&json!({"name": "B"}))
+        .await
+        .json();
     let id = board["id"].as_str().unwrap().to_string();
     let mut columns = Vec::new();
     for (position, name) in ["To Do", "Done"].iter().enumerate() {
@@ -32,7 +36,13 @@ async fn setup() -> Board {
         columns.push(column["id"].as_str().unwrap().to_string());
     }
     let [todo, done] = columns.try_into().unwrap();
-    Board { server, id, project, todo, done }
+    Board {
+        server,
+        id,
+        project,
+        todo,
+        done,
+    }
 }
 
 impl Board {
@@ -54,7 +64,10 @@ impl Board {
             .get(&format!("/boards/{}/columns/{column}/tasks", self.id))
             .await
             .json();
-        tasks.iter().map(|t| t["title"].as_str().unwrap().to_string()).collect()
+        tasks
+            .iter()
+            .map(|t| t["title"].as_str().unwrap().to_string())
+            .collect()
     }
 
     async fn move_task(&self, task: &str, column: &str, before: Option<&str>) -> TestResponse {
@@ -62,11 +75,18 @@ impl Board {
         if let Some(before) = before {
             body["before_task_id"] = json!(before);
         }
-        self.server.put(&format!("/tasks/{task}/move")).json(&body).await
+        self.server
+            .put(&format!("/tasks/{task}/move"))
+            .json(&body)
+            .await
     }
 
     async fn history_len(&self, task: &str) -> usize {
-        let history: Vec<Value> = self.server.get(&format!("/tasks/{task}/history")).await.json();
+        let history: Vec<Value> = self
+            .server
+            .get(&format!("/tasks/{task}/history"))
+            .await
+            .json();
         history.len()
     }
 }

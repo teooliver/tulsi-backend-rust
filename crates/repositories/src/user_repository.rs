@@ -24,10 +24,9 @@ impl UserRepository {
             }
         }
 
-        let users =
-            sqlx::query_as::<_, User>("SELECT * FROM users ORDER BY created_at DESC")
-                .fetch_all(&self.pool)
-                .await?;
+        let users = sqlx::query_as::<_, User>("SELECT * FROM users ORDER BY created_at DESC")
+            .fetch_all(&self.pool)
+            .await?;
 
         if let Some(cache) = &self.cache {
             cache.set(keys::USERS_ALL, &users).await;
@@ -86,11 +85,7 @@ impl UserRepository {
         Ok(user)
     }
 
-    pub async fn update(
-        &self,
-        id: Uuid,
-        input: UpdateUser,
-    ) -> Result<Option<User>, sqlx::Error> {
+    pub async fn update(&self, id: Uuid, input: UpdateUser) -> Result<Option<User>, sqlx::Error> {
         let user = sqlx::query_as::<_, User>(
             "UPDATE users SET
                 name = COALESCE($2, name),

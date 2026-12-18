@@ -71,15 +71,19 @@ async fn test_find_all() {
 
     // Create two tasks
     for title in ["First", "Second"] {
-        repo.create(author, CreateTask {
-            title: title.to_string(),
-            description: None,
-            project_id: project,
-            assigned_to: None,
-            column_id: None,
-        })
+        repo.create(
+            author,
+            CreateTask {
+                title: title.to_string(),
+                description: None,
+                project_id: project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
     }
 
     let tasks = repo.find_all().await.unwrap();
@@ -94,15 +98,19 @@ async fn test_find_by_id() {
     let (repo, author, project) = setup().await;
 
     let task = repo
-        .create(author, CreateTask {
-            title: "Find me".to_string(),
-            description: None,
-            project_id: project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            author,
+            CreateTask {
+                title: "Find me".to_string(),
+                description: None,
+                project_id: project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     let found = repo.find_by_id(task.id).await.unwrap();
     assert!(found.is_some());
@@ -122,15 +130,19 @@ async fn test_update_task() {
     let (repo, author, project) = setup().await;
 
     let task = repo
-        .create(author, CreateTask {
-            title: "Original".to_string(),
-            description: Some("Original desc".to_string()),
-            project_id: project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            author,
+            CreateTask {
+                title: "Original".to_string(),
+                description: Some("Original desc".to_string()),
+                project_id: project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     let updated = repo
         .update(
@@ -178,15 +190,19 @@ async fn test_delete_task() {
     let (repo, author, project) = setup().await;
 
     let task = repo
-        .create(author, CreateTask {
-            title: "Delete me".to_string(),
-            description: None,
-            project_id: project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            author,
+            CreateTask {
+                title: "Delete me".to_string(),
+                description: None,
+                project_id: project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     let deleted = repo.delete(task.id).await.unwrap();
     assert_eq!(deleted.map(|t| t.id), Some(task.id));
@@ -209,15 +225,19 @@ async fn test_update_partial_fields() {
     let (repo, author, project) = setup().await;
 
     let task = repo
-        .create(author, CreateTask {
-            title: "Original title".to_string(),
-            description: Some("Original desc".to_string()),
-            project_id: project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            author,
+            CreateTask {
+                title: "Original title".to_string(),
+                description: Some("Original desc".to_string()),
+                project_id: project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     // Update only description
     let updated = repo
@@ -259,13 +279,22 @@ async fn test_create_numbers_tasks_per_prefix() {
 
     let mut references = Vec::new();
     for project in [web, web, api, web] {
-        let task = repo.create(author, new_task("T", project)).await.unwrap().unwrap();
+        let task = repo
+            .create(author, new_task("T", project))
+            .await
+            .unwrap()
+            .unwrap();
         references.push((task.reference, task.reference_number));
     }
 
     assert_eq!(
         references,
-        [("WEB-1".into(), 1), ("WEB-2".into(), 2), ("API-1".into(), 1), ("WEB-3".into(), 3)]
+        [
+            ("WEB-1".into(), 1),
+            ("WEB-2".into(), 2),
+            ("API-1".into(), 1),
+            ("WEB-3".into(), 3)
+        ]
     );
 }
 
@@ -273,7 +302,10 @@ async fn test_create_numbers_tasks_per_prefix() {
 async fn test_create_with_unknown_project_returns_none() {
     let (repo, author, _) = setup().await;
 
-    let task = repo.create(author, new_task("T", Uuid::new_v4())).await.unwrap();
+    let task = repo
+        .create(author, new_task("T", Uuid::new_v4()))
+        .await
+        .unwrap();
 
     assert!(task.is_none());
 }
@@ -296,10 +328,18 @@ async fn test_concurrent_creates_get_distinct_numbers() {
     for i in 0..20 {
         let repo = repo.clone();
         creates.spawn(async move {
-            repo.create(author, new_task(&format!("T{i}"), project)).await.unwrap().unwrap()
+            repo.create(author, new_task(&format!("T{i}"), project))
+                .await
+                .unwrap()
+                .unwrap()
         });
     }
-    let mut numbers: Vec<i32> = creates.join_all().await.iter().map(|t| t.reference_number).collect();
+    let mut numbers: Vec<i32> = creates
+        .join_all()
+        .await
+        .iter()
+        .map(|t| t.reference_number)
+        .collect();
     numbers.sort_unstable();
 
     assert_eq!(numbers, (1..=20).collect::<Vec<_>>());
@@ -309,9 +349,17 @@ async fn test_concurrent_creates_get_distinct_numbers() {
 async fn test_deleted_task_number_is_not_reused() {
     let (repo, author, project) = setup().await;
 
-    let first = repo.create(author, new_task("First", project)).await.unwrap().unwrap();
+    let first = repo
+        .create(author, new_task("First", project))
+        .await
+        .unwrap()
+        .unwrap();
     repo.delete(first.id).await.unwrap().unwrap();
-    let second = repo.create(author, new_task("Second", project)).await.unwrap().unwrap();
+    let second = repo
+        .create(author, new_task("Second", project))
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(first.reference_number, 1);
     assert_eq!(second.reference_number, 2);
@@ -325,7 +373,11 @@ async fn test_reference_survives_project_change() {
     let api = project_with_prefix(&pool, "API").await;
     let repo = TaskRepository::new(pool, None);
 
-    let task = repo.create(author, new_task("T", web)).await.unwrap().unwrap();
+    let task = repo
+        .create(author, new_task("T", web))
+        .await
+        .unwrap()
+        .unwrap();
     let moved = repo
         .update(
             task.id,
@@ -344,7 +396,11 @@ async fn test_reference_survives_project_change() {
     assert_eq!(moved.project_id, Some(api));
     assert_eq!(moved.reference, "WEB-1");
     // The new Project's counter is untouched.
-    let next = repo.create(author, new_task("U", api)).await.unwrap().unwrap();
+    let next = repo
+        .create(author, new_task("U", api))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(next.reference, "API-1");
 }
 
@@ -352,7 +408,11 @@ async fn test_reference_survives_project_change() {
 async fn test_find_by_reference() {
     let (repo, author, project) = setup().await;
 
-    let task = repo.create(author, new_task("Find me", project)).await.unwrap().unwrap();
+    let task = repo
+        .create(author, new_task("Find me", project))
+        .await
+        .unwrap()
+        .unwrap();
 
     let found = repo.find_by_reference(&task.reference).await.unwrap();
     assert_eq!(found.map(|t| t.id), Some(task.id));
@@ -360,5 +420,10 @@ async fn test_find_by_reference() {
     assert!(repo.find_by_reference("NOPE-1").await.unwrap().is_none());
 
     repo.delete(task.id).await.unwrap();
-    assert!(repo.find_by_reference(&task.reference).await.unwrap().is_none());
+    assert!(
+        repo.find_by_reference(&task.reference)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

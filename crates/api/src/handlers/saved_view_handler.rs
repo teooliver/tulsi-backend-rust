@@ -29,7 +29,8 @@ pub async fn list_saved_views(
     repo.find_all_by_owner(auth_user.user_id)
         .await
         .map(|saved_views| {
-            let responses: Vec<SavedViewResponse> = saved_views.into_iter().map(Into::into).collect();
+            let responses: Vec<SavedViewResponse> =
+                saved_views.into_iter().map(Into::into).collect();
             Json(responses)
         })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -75,7 +76,12 @@ pub async fn create_saved_view(
 ) -> Result<impl IntoResponse, StatusCode> {
     repo.create(auth_user.user_id, input)
         .await
-        .map(|saved_view| (StatusCode::CREATED, Json(SavedViewResponse::from(saved_view))))
+        .map(|saved_view| {
+            (
+                StatusCode::CREATED,
+                Json(SavedViewResponse::from(saved_view)),
+            )
+        })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 

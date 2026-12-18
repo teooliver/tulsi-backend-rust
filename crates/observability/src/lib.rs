@@ -9,17 +9,9 @@ use axum::{
 use metrics_exporter_prometheus::{Matcher, PrometheusBuilder, PrometheusHandle};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::WithExportConfig;
-use opentelemetry_sdk::{
-    metrics::SdkMeterProvider,
-    trace::SdkTracerProvider,
-};
+use opentelemetry_sdk::{metrics::SdkMeterProvider, trace::SdkTracerProvider};
 use sqlx::PgPool;
-use tracing_subscriber::{
-    EnvFilter, Registry,
-    fmt,
-    layer::SubscriberExt,
-    util::SubscriberInitExt,
-};
+use tracing_subscriber::{EnvFilter, Registry, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
 /// Counter of finished HTTP requests, labelled by `method`, `route` and `status`.
 pub const HTTP_REQUESTS_TOTAL: &str = "http_requests_total";
@@ -144,7 +136,9 @@ pub fn init_observability() -> Observability {
                 .init();
         }
 
-        tracing::info!("OpenTelemetry OTLP export disabled (set OTEL_EXPORTER_OTLP_ENDPOINT to enable)");
+        tracing::info!(
+            "OpenTelemetry OTLP export disabled (set OTEL_EXPORTER_OTLP_ENDPOINT to enable)"
+        );
         None
     };
 
@@ -205,9 +199,7 @@ pub async fn track_http_metrics(request: Request, next: Next) -> Response {
 }
 
 /// Handler for GET /metrics — returns Prometheus-format metrics.
-pub async fn metrics_handler(
-    State(handle): State<PrometheusHandle>,
-) -> impl IntoResponse {
+pub async fn metrics_handler(State(handle): State<PrometheusHandle>) -> impl IntoResponse {
     handle.render()
 }
 
@@ -218,9 +210,7 @@ pub async fn livez_handler() -> impl IntoResponse {
 }
 
 /// Handler for GET /health — checks database connectivity.
-pub async fn health_handler(
-    State(pool): State<PgPool>,
-) -> impl IntoResponse {
+pub async fn health_handler(State(pool): State<PgPool>) -> impl IntoResponse {
     match sqlx::query_scalar::<_, i32>("SELECT 1")
         .fetch_one(&pool)
         .await

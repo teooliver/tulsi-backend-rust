@@ -18,12 +18,18 @@ async fn login(server: &TestServer, email: &str) -> (String, Cookie<'static>) {
         .json(&json!({"email": email, "password": PASSWORD}))
         .await;
     response.assert_status_ok();
-    let token = response.json::<serde_json::Value>()["token"].as_str().unwrap().to_string();
+    let token = response.json::<serde_json::Value>()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
     (token, response.cookie("refresh_token"))
 }
 
 async fn refresh(server: &TestServer, cookie: &Cookie<'static>) -> axum_test::TestResponse {
-    server.post("/auth/refresh").add_cookie(cookie.clone()).await
+    server
+        .post("/auth/refresh")
+        .add_cookie(cookie.clone())
+        .await
 }
 
 fn assert_cookie_cleared(response: &axum_test::TestResponse) {
@@ -57,7 +63,9 @@ async fn register_also_sets_the_refresh_cookie() {
         .await;
 
     response.assert_status(StatusCode::CREATED);
-    refresh(&server, &response.cookie("refresh_token")).await.assert_status_ok();
+    refresh(&server, &response.cookie("refresh_token"))
+        .await
+        .assert_status_ok();
 }
 
 #[tokio::test]
@@ -75,7 +83,11 @@ async fn refresh_returns_a_working_access_token_and_a_new_cookie() {
     assert_ne!(new_cookie.value(), cookie.value());
 
     let token = body["token"].as_str().unwrap();
-    let me: serde_json::Value = server.get("/auth/me").authorization_bearer(token).await.json();
+    let me: serde_json::Value = server
+        .get("/auth/me")
+        .authorization_bearer(token)
+        .await
+        .json();
     assert_eq!(me["id"], user["id"]);
 
     // The new refresh token works too.
@@ -97,15 +109,22 @@ async fn reusing_a_refresh_token_revokes_every_session() {
     assert_cookie_cleared(&response);
 
     // So the token it was exchanged for, and every other session, stop working.
-    refresh(&server, &second).await.assert_status(StatusCode::UNAUTHORIZED);
-    refresh(&server, &other_device).await.assert_status(StatusCode::UNAUTHORIZED);
+    refresh(&server, &second)
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
+    refresh(&server, &other_device)
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
 async fn refresh_without_a_cookie_returns_401() {
     let server = setup().await;
 
-    server.post("/auth/refresh").await.assert_status(StatusCode::UNAUTHORIZED);
+    server
+        .post("/auth/refresh")
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -129,7 +148,9 @@ async fn logout_revokes_only_the_current_session() {
 
     response.assert_status(StatusCode::NO_CONTENT);
     assert_cookie_cleared(&response);
-    refresh(&server, &laptop).await.assert_status(StatusCode::UNAUTHORIZED);
+    refresh(&server, &laptop)
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
     // A logged-out token is not "reuse": the other session keeps working.
     refresh(&server, &phone).await.assert_status_ok();
 }
@@ -138,7 +159,10 @@ async fn logout_revokes_only_the_current_session() {
 async fn logout_without_a_cookie_still_succeeds() {
     let server = setup().await;
 
-    server.post("/auth/logout").await.assert_status(StatusCode::NO_CONTENT);
+    server
+        .post("/auth/logout")
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]
@@ -148,19 +172,29 @@ async fn logout_all_revokes_every_session() {
     let (token, laptop) = login(&server, "alice@test.com").await;
     let (_, phone) = login(&server, "alice@test.com").await;
 
-    let response = server.post("/auth/logout-all").authorization_bearer(&token).await;
+    let response = server
+        .post("/auth/logout-all")
+        .authorization_bearer(&token)
+        .await;
 
     response.assert_status(StatusCode::NO_CONTENT);
     assert_cookie_cleared(&response);
-    refresh(&server, &laptop).await.assert_status(StatusCode::UNAUTHORIZED);
-    refresh(&server, &phone).await.assert_status(StatusCode::UNAUTHORIZED);
+    refresh(&server, &laptop)
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
+    refresh(&server, &phone)
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
 async fn logout_all_requires_an_access_token() {
     let server = setup().await;
 
-    server.post("/auth/logout-all").await.assert_status(StatusCode::UNAUTHORIZED);
+    server
+        .post("/auth/logout-all")
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -176,5 +210,7 @@ async fn deleting_a_user_invalidates_their_refresh_tokens() {
         .await
         .assert_status(StatusCode::NO_CONTENT);
 
-    refresh(&server, &cookie).await.assert_status(StatusCode::UNAUTHORIZED);
+    refresh(&server, &cookie)
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
 }

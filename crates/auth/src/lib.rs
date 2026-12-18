@@ -32,7 +32,11 @@ pub struct Claims {
     pub iat: usize,
 }
 
-pub fn create_token(secret: &str, user_id: Uuid, email: &str) -> Result<String, jsonwebtoken::errors::Error> {
+pub fn create_token(
+    secret: &str,
+    user_id: Uuid,
+    email: &str,
+) -> Result<String, jsonwebtoken::errors::Error> {
     let now = Utc::now();
     let claims = Claims {
         sub: user_id,
@@ -40,7 +44,11 @@ pub fn create_token(secret: &str, user_id: Uuid, email: &str) -> Result<String, 
         iat: now.timestamp() as usize,
         exp: (now + ACCESS_TOKEN_TTL).timestamp() as usize,
     };
-    encode(&Header::default(), &claims, &EncodingKey::from_secret(secret.as_bytes()))
+    encode(
+        &Header::default(),
+        &claims,
+        &EncodingKey::from_secret(secret.as_bytes()),
+    )
 }
 
 /// A new random refresh token: 32 bytes from the OS-seeded RNG, hex-encoded.
@@ -69,8 +77,12 @@ fn extract_token(headers: &axum::http::HeaderMap) -> Option<&str> {
 }
 
 fn decode_token(token: &str, secret: &str) -> Result<Claims, jsonwebtoken::errors::Error> {
-    decode::<Claims>(token, &DecodingKey::from_secret(secret.as_bytes()), &Validation::default())
-        .map(|data| data.claims)
+    decode::<Claims>(
+        token,
+        &DecodingKey::from_secret(secret.as_bytes()),
+        &Validation::default(),
+    )
+    .map(|data| data.claims)
 }
 
 pub struct AuthUser {
@@ -84,20 +96,13 @@ where
 {
     type Rejection = (StatusCode, Json<serde_json::Value>);
 
-    async fn from_request_parts(
-        parts: &mut Parts,
-        _state: &S,
-    ) -> Result<Self, Self::Rejection> {
-        let claims = parts
-            .extensions
-            .get::<Claims>()
-            .cloned()
-            .ok_or_else(|| {
-                (
-                    StatusCode::UNAUTHORIZED,
-                    Json(serde_json::json!({"error": "Missing or invalid authentication"})),
-                )
-            })?;
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let claims = parts.extensions.get::<Claims>().cloned().ok_or_else(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({"error": "Missing or invalid authentication"})),
+            )
+        })?;
 
         Ok(AuthUser {
             user_id: claims.sub,

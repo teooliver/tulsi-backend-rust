@@ -25,10 +25,9 @@ impl LabelRepository {
             }
         }
 
-        let labels =
-            sqlx::query_as::<_, Label>("SELECT * FROM labels ORDER BY name ASC")
-                .fetch_all(&self.pool)
-                .await?;
+        let labels = sqlx::query_as::<_, Label>("SELECT * FROM labels ORDER BY name ASC")
+            .fetch_all(&self.pool)
+            .await?;
 
         if let Some(cache) = &self.cache {
             cache.set(key, &labels).await;
@@ -74,11 +73,7 @@ impl LabelRepository {
         Ok(label)
     }
 
-    pub async fn update(
-        &self,
-        id: Uuid,
-        input: UpdateLabel,
-    ) -> Result<Option<Label>, sqlx::Error> {
+    pub async fn update(&self, id: Uuid, input: UpdateLabel) -> Result<Option<Label>, sqlx::Error> {
         let label = sqlx::query_as::<_, Label>(
             "UPDATE labels SET
                 name       = COALESCE($2, name),
@@ -118,10 +113,7 @@ impl LabelRepository {
         Ok(result.rows_affected() > 0)
     }
 
-    pub async fn find_labels_for_task(
-        &self,
-        task_id: Uuid,
-    ) -> Result<Vec<Label>, sqlx::Error> {
+    pub async fn find_labels_for_task(&self, task_id: Uuid) -> Result<Vec<Label>, sqlx::Error> {
         sqlx::query_as::<_, Label>(
             "SELECT l.*
              FROM labels l

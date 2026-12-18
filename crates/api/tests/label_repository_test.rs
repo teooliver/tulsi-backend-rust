@@ -1,8 +1,8 @@
 mod common;
 
 use models::label::{CreateLabel, UpdateLabel};
-use models::update_field::UpdateField;
 use models::task::CreateTask;
+use models::update_field::UpdateField;
 use repositories::label_repository::LabelRepository;
 use repositories::task_repository::TaskRepository;
 use uuid::Uuid;
@@ -25,20 +25,27 @@ async fn setup() -> Repos {
 }
 
 fn label(name: &str) -> CreateLabel {
-    CreateLabel { name: name.to_string(), color: None }
+    CreateLabel {
+        name: name.to_string(),
+        color: None,
+    }
 }
 
 async fn make_task(r: &Repos, title: &str) -> Uuid {
     r.tasks
-        .create(r.author, CreateTask {
-            title: title.to_string(),
-            description: None,
-            project_id: r.project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            r.author,
+            CreateTask {
+                title: title.to_string(),
+                description: None,
+                project_id: r.project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap()
+        .unwrap()
+        .unwrap()
         .id
 }
 
@@ -129,7 +136,10 @@ async fn test_update_label_name() {
         .labels
         .update(
             created.id,
-            UpdateLabel { name: Some("new".to_string()), color: UpdateField::Keep },
+            UpdateLabel {
+                name: Some("new".to_string()),
+                color: UpdateField::Keep,
+            },
         )
         .await
         .unwrap()
@@ -169,7 +179,10 @@ async fn test_update_label_not_found() {
         .labels
         .update(
             Uuid::new_v4(),
-            UpdateLabel { name: Some("x".to_string()), color: UpdateField::Keep },
+            UpdateLabel {
+                name: Some("x".to_string()),
+                color: UpdateField::Keep,
+            },
         )
         .await
         .unwrap();
@@ -289,7 +302,11 @@ async fn test_attach_nonexistent_task_returns_none() {
     let r = setup().await;
     let label_id = r.labels.create(label("urgent")).await.unwrap().id;
 
-    let result = r.labels.attach_to_task(Uuid::new_v4(), label_id).await.unwrap();
+    let result = r
+        .labels
+        .attach_to_task(Uuid::new_v4(), label_id)
+        .await
+        .unwrap();
 
     assert_eq!(result, None);
 }
@@ -326,8 +343,17 @@ async fn test_deleted_task_labels_are_hidden_and_frozen() {
     // The label itself is untouched; the deleted task's labels are hidden and
     // can't be changed.
     assert!(r.labels.find_by_id(label_id).await.unwrap().is_some());
-    assert!(r.labels.find_labels_for_task(task_id).await.unwrap().is_empty());
-    assert_eq!(r.labels.attach_to_task(task_id, other_id).await.unwrap(), None);
+    assert!(
+        r.labels
+            .find_labels_for_task(task_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        r.labels.attach_to_task(task_id, other_id).await.unwrap(),
+        None
+    );
     assert!(!r.labels.detach_from_task(task_id, label_id).await.unwrap());
 }
 

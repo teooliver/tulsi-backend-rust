@@ -13,9 +13,7 @@ use repositories::label_repository::LabelRepository;
 
 fn map_create_error(e: sqlx::Error) -> StatusCode {
     match &e {
-        sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
-            StatusCode::CONFLICT
-        }
+        sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => StatusCode::CONFLICT,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
