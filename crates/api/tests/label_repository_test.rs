@@ -1,6 +1,7 @@
 mod common;
 
 use models::label::{CreateLabel, UpdateLabel};
+use models::update_field::UpdateField;
 use models::task::CreateTask;
 use repositories::label_repository::LabelRepository;
 use repositories::task_repository::TaskRepository;
@@ -128,7 +129,7 @@ async fn test_update_label_name() {
         .labels
         .update(
             created.id,
-            UpdateLabel { name: Some("new".to_string()), color: None },
+            UpdateLabel { name: Some("new".to_string()), color: UpdateField::Keep },
         )
         .await
         .unwrap()
@@ -149,7 +150,7 @@ async fn test_update_label_color() {
             created.id,
             UpdateLabel {
                 name: None,
-                color: Some("blue".to_string()),
+                color: UpdateField::Set("blue".to_string()),
             },
         )
         .await
@@ -168,7 +169,7 @@ async fn test_update_label_not_found() {
         .labels
         .update(
             Uuid::new_v4(),
-            UpdateLabel { name: Some("x".to_string()), color: None },
+            UpdateLabel { name: Some("x".to_string()), color: UpdateField::Keep },
         )
         .await
         .unwrap();
@@ -341,4 +342,33 @@ async fn test_deleting_label_cascades_attachments() {
 
     let attached = r.labels.find_labels_for_task(task_id).await.unwrap();
     assert!(attached.is_empty());
+}
+
+#[tokio::test]
+async fn test_update_label_clear_color() {
+    let r = setup().await;
+    let created = r
+        .labels
+        .create(CreateLabel {
+            name: "painted".to_string(),
+            color: Some("red".to_string()),
+        })
+        .await
+        .unwrap();
+
+    let updated = r
+        .labels
+        .update(
+            created.id,
+            UpdateLabel {
+                name: None,
+                color: UpdateField::Clear,
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(updated.name, "painted");
+    assert!(updated.color.is_none());
 }

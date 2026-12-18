@@ -82,14 +82,15 @@ impl LabelRepository {
         let label = sqlx::query_as::<_, Label>(
             "UPDATE labels SET
                 name       = COALESCE($2, name),
-                color      = COALESCE($3, color),
+                color      = CASE WHEN $3 THEN $4 ELSE color END,
                 updated_at = NOW()
              WHERE id = $1
              RETURNING *",
         )
         .bind(id)
         .bind(&input.name)
-        .bind(&input.color)
+        .bind(input.color.is_change())
+        .bind(input.color.new_value())
         .fetch_optional(&self.pool)
         .await?;
 

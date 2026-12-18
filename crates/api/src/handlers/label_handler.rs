@@ -90,6 +90,7 @@ pub async fn create_label(
         (status = 200, description = "Label updated", body = Label),
         (status = 404, description = "Label not found"),
         (status = 409, description = "Label name already exists"),
+        (status = 422, description = "`null` for a field that can't be empty"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Labels"

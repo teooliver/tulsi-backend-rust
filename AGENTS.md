@@ -148,6 +148,7 @@ When adding a new resource (e.g., `Tag`, `Comment`), follow this pattern:
 - Route path parameters use `{param}` syntax (Axum 0.8).
 - Handlers return `Result<impl IntoResponse, StatusCode>`.
 - Use `sqlx::query_as` for typed queries — no compile-time checked macros (no `DATABASE_URL` at build time).
+- Update DTOs (`Update*`) tell "left out" (keep) from `null` with the helpers in `crates/models/src/update_field.rs` (TUL-030): a field that can be emptied (an Assignee, a Label's colour) is an `UpdateField<T>` (`Keep | Clear | Set`), and a field that can't be emptied is an `Option<T>` with `deserialize_with = "reject_null"`, so `null` gets `422` instead of being ignored. Never use a plain `Option<T>` in an update DTO. In SQL, bind `is_change()` and `new_value()` and write `CASE WHEN $n THEN $m ELSE col END`.
 - Migrations are applied at startup via `sqlx::migrate!("../../migrations").run(&pool)` (in `crates/server/src/main.rs`; the path is relative to the crate, and the `migrations/` dir stays at the workspace root) and tracked in the `_sqlx_migrations` table.
 - Protected routes go under the `require_auth` middleware group in `build_app()`. Public routes (health, metrics, swagger, auth endpoints) go in the public group.
 

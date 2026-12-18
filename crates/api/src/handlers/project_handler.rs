@@ -97,7 +97,7 @@ pub async fn create_project(
         (status = 200, description = "Project updated", body = Project),
         (status = 404, description = "Project not found"),
         (status = 409, description = "Prefix taken by another Project, or this Project already has Tasks"),
-        (status = 422, description = "Invalid or reserved prefix"),
+        (status = 422, description = "Invalid or reserved prefix, or `null` for a field that can't be empty"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Projects"

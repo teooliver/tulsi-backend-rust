@@ -1,6 +1,7 @@
 mod common;
 
 use models::task::{CreateTask, UpdateTask};
+use models::update_field::UpdateField;
 use repositories::task_repository::TaskRepository;
 use uuid::Uuid;
 
@@ -138,7 +139,7 @@ async fn test_update_task() {
                 title: Some("Updated".to_string()),
                 description: None,
                 project_id: None,
-                assigned_to: None,
+                assigned_to: UpdateField::Keep,
                 column_id: None,
             },
         )
@@ -162,7 +163,7 @@ async fn test_update_task_not_found() {
                 title: Some("Nope".to_string()),
                 description: None,
                 project_id: None,
-                assigned_to: None,
+                assigned_to: UpdateField::Keep,
                 column_id: None,
             },
         )
@@ -226,7 +227,7 @@ async fn test_update_partial_fields() {
                 title: None,
                 description: Some("New desc".to_string()),
                 project_id: None,
-                assigned_to: None,
+                assigned_to: UpdateField::Keep,
                 column_id: None,
             },
         )
@@ -332,7 +333,7 @@ async fn test_reference_survives_project_change() {
                 title: None,
                 description: None,
                 project_id: Some(api),
-                assigned_to: None,
+                assigned_to: UpdateField::Keep,
                 column_id: None,
             },
         )

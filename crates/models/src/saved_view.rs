@@ -4,6 +4,7 @@ use sqlx::FromRow;
 use sqlx::types::Json;
 use utoipa::ToSchema;
 use uuid::Uuid;
+use crate::update_field::reject_null;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct SavedViewFilters {
@@ -61,7 +62,13 @@ pub struct CreateSavedView {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateSavedView {
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub description: Option<String>,
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub filters: Option<SavedViewFilters>,
 }

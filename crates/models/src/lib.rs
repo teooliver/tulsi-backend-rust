@@ -7,4 +7,5 @@ pub mod project;
 pub mod refresh_token;
 pub mod task;
 pub mod task_history;
+pub mod update_field;
 pub mod user;
