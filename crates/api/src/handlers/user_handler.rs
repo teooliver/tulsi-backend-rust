@@ -60,6 +60,7 @@ pub async fn get_user(
     responses(
         (status = 200, description = "User updated", body = User),
         (status = 404, description = "User not found"),
+        (status = 422, description = "`null` for a field that can't be empty"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Users"

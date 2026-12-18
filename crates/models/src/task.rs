@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 use uuid::Uuid;
+use crate::update_field::{UpdateField, reject_null};
 
 #[derive(Debug, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct Task {
@@ -37,9 +38,20 @@ pub struct CreateTask {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateTask {
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub title: Option<String>,
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub description: Option<String>,
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub project_id: Option<Uuid>,
-    pub assigned_to: Option<Uuid>,
+    /// A User id sets the Assignee, `null` removes it, left out keeps it.
+    #[serde(default)]
+    #[schema(value_type = Option<Uuid>)]
+    pub assigned_to: UpdateField<Uuid>,
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub column_id: Option<Uuid>,
 }

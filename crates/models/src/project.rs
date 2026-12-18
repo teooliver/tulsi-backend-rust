@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 use uuid::Uuid;
+use crate::update_field::reject_null;
 
 #[derive(Debug, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct Project {
@@ -28,12 +29,18 @@ pub struct CreateProject {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateProject {
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub description: Option<String>,
     /// A new prefix, same rules as on create. Only allowed while the Project
     /// has no Tasks (Deleted ones included), since their Task References use
     /// the current prefix.
     #[schema(example = "WEB")]
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub prefix: Option<String>,
 }
 

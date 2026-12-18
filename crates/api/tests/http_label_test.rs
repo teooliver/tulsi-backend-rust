@@ -421,3 +421,83 @@ async fn label_endpoints_require_auth() {
         .await
         .assert_status(StatusCode::UNAUTHORIZED);
 }
+
+// ── TUL-030: three-state update fields ───────────────────────────────────────
+
+async fn create_colored_label(server: &TestServer, token: &str) -> String {
+    let created: serde_json::Value = server
+        .post("/labels")
+        .add_header(header::AUTHORIZATION, bearer(token))
+        .json(&json!({"name": format!("l-{}", Uuid::new_v4()), "color": "red"}))
+        .await
+        .json();
+    assert_eq!(created["color"], "red");
+    created["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn update_label_with_color_null_removes_the_color() {
+    let server = setup().await;
+    let token = register(&server).await;
+    let id = create_colored_label(&server, &token).await;
+
+    let response = server
+        .put(&format!("/labels/{id}"))
+        .add_header(header::AUTHORIZATION, bearer(&token))
+        .json(&json!({"color": null}))
+        .await;
+
+    response.assert_status_ok();
+    let body: serde_json::Value = response.json();
+    assert!(body["color"].is_null());
+}
+
+#[tokio::test]
+async fn update_label_without_color_keeps_the_color() {
+    let server = setup().await;
+    let token = register(&server).await;
+    let id = create_colored_label(&server, &token).await;
+
+    let response = server
+        .put(&format!("/labels/{id}"))
+        .add_header(header::AUTHORIZATION, bearer(&token))
+        .json(&json!({"name": format!("renamed-{}", Uuid::new_v4())}))
+        .await;
+
+    response.assert_status_ok();
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["color"], "red");
+}
+
+#[tokio::test]
+async fn update_label_with_a_color_sets_it() {
+    let server = setup().await;
+    let token = register(&server).await;
+    let id = create_colored_label(&server, &token).await;
+
+    let response = server
+        .put(&format!("/labels/{id}"))
+        .add_header(header::AUTHORIZATION, bearer(&token))
+        .json(&json!({"color": "blue"}))
+        .await;
+
+    response.assert_status_ok();
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["color"], "blue");
+}
+
+#[tokio::test]
+async fn update_label_refuses_null_name() {
+    let server = setup().await;
+    let token = register(&server).await;
+    let id = create_colored_label(&server, &token).await;
+
+    let response = server
+        .put(&format!("/labels/{id}"))
+        .add_header(header::AUTHORIZATION, bearer(&token))
+        .json(&json!({"name": null}))
+        .await;
+
+    response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(response.text().contains("name"), "{}", response.text());
+}

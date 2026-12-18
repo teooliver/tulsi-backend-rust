@@ -120,3 +120,37 @@ async fn invalid_uuid_in_optional_field_returns_422() {
 
     response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// TUL-030: `null` for a field that can't be empty is refused, not ignored.
+/// The body is checked before the resource is looked up, so random ids do.
+#[tokio::test]
+async fn null_for_a_field_that_cant_be_empty_returns_422() {
+    let server = setup().await;
+    let id = Uuid::new_v4();
+    let cases = [
+        (format!("/boards/{id}"), "name"),
+        (format!("/boards/{id}"), "description"),
+        (format!("/boards/{id}/columns/{id}"), "name"),
+        (format!("/boards/{id}/columns/{id}"), "position"),
+        (format!("/projects/{id}"), "name"),
+        (format!("/projects/{id}"), "description"),
+        (format!("/projects/{id}"), "prefix"),
+        (format!("/saved-views/{id}"), "name"),
+        (format!("/saved-views/{id}"), "description"),
+        (format!("/saved-views/{id}"), "filters"),
+        (format!("/users/{id}"), "name"),
+        (format!("/users/{id}"), "email"),
+        (format!("/labels/{id}"), "name"),
+    ];
+
+    for (path, field) in cases {
+        let response = server.put(&path).json(&json!({ field: null })).await;
+
+        response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            response.text().contains(field),
+            "{path} {field}: {}",
+            response.text()
+        );
+    }
+}

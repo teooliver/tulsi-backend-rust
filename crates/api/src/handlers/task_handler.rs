@@ -123,6 +123,7 @@ pub async fn create_task(
     responses(
         (status = 200, description = "Task updated", body = Task),
         (status = 404, description = "Task not found"),
+        (status = 422, description = "`null` for a field that can't be empty"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Tasks"

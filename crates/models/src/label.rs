@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 use uuid::Uuid;
+use crate::update_field::{UpdateField, reject_null};
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct Label {
@@ -21,6 +22,11 @@ pub struct CreateLabel {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateLabel {
+    #[serde(default, deserialize_with = "reject_null")]
+    #[schema(nullable = false)]
     pub name: Option<String>,
-    pub color: Option<String>,
+    /// A colour sets it, `null` removes it, left out keeps it.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub color: UpdateField<String>,
 }

@@ -609,3 +609,124 @@ async fn reference_survives_project_change_and_move() {
     let found: serde_json::Value = server.get("/tasks/by-reference/WEB-1").await.json();
     assert_eq!(found["id"], id);
 }
+
+// ── TUL-030: three-state update fields ───────────────────────────────────────
+
+/// Creates a Task assigned to the logged-in User and returns (task id, user id).
+async fn create_assigned_task(server: &TestServer) -> (String, String) {
+    let project_id = common::create_project(server).await;
+    let me = current_user_id(server).await;
+    let created: serde_json::Value = server
+        .post("/tasks")
+        .json(&json!({"project_id": project_id, "title": "Assigned", "assigned_to": me}))
+        .await
+        .json();
+    assert_eq!(created["assigned_to"], me.as_str());
+    (created["id"].as_str().unwrap().to_string(), me)
+}
+
+#[tokio::test]
+async fn update_task_with_assigned_to_null_removes_the_assignee() {
+    let server = setup().await;
+    let (id, _) = create_assigned_task(&server).await;
+
+    let response = server
+        .put(&format!("/tasks/{id}"))
+        .json(&json!({"assigned_to": null}))
+        .await;
+
+    response.assert_status_ok();
+    let body: serde_json::Value = response.json();
+    assert!(body["assigned_to"].is_null());
+    let fetched: serde_json::Value = server.get(&format!("/tasks/{id}")).await.json();
+    assert!(fetched["assigned_to"].is_null());
+}
+
+#[tokio::test]
+async fn update_task_without_assigned_to_keeps_the_assignee() {
+    let server = setup().await;
+    let (id, me) = create_assigned_task(&server).await;
+
+    let response = server
+        .put(&format!("/tasks/{id}"))
+        .json(&json!({"title": "Renamed"}))
+        .await;
+
+    response.assert_status_ok();
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["assigned_to"], me.as_str());
+}
+
+#[tokio::test]
+async fn update_task_with_a_user_id_sets_the_assignee() {
+    let server = setup().await;
+    let project_id = common::create_project(&server).await;
+    let other = common::register_user(
+        &server,
+        "Other",
+        &format!("o_{}@example.com", Uuid::new_v4()),
+    )
+    .await;
+    let other_id = other["id"].as_str().unwrap();
+    let created: serde_json::Value = server
+        .post("/tasks")
+        .json(&json!({"project_id": project_id, "title": "T"}))
+        .await
+        .json();
+    let id = created["id"].as_str().unwrap();
+
+    let response = server
+        .put(&format!("/tasks/{id}"))
+        .json(&json!({"assigned_to": other_id}))
+        .await;
+
+    response.assert_status_ok();
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["assigned_to"], other_id);
+}
+
+#[tokio::test]
+async fn clearing_the_assignee_records_assignment_changed() {
+    let server = setup().await;
+    let (id, me) = create_assigned_task(&server).await;
+
+    server
+        .put(&format!("/tasks/{id}"))
+        .json(&json!({"assigned_to": null}))
+        .await
+        .assert_status_ok();
+
+    let history: Vec<serde_json::Value> = server
+        .get(&format!("/tasks/{id}/history?event_type=AssignmentChanged"))
+        .await
+        .json();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0]["old_value"], me.as_str());
+    assert!(history[0]["new_value"].is_null());
+}
+
+#[tokio::test]
+async fn update_task_refuses_null_for_fields_that_cant_be_empty() {
+    let server = setup().await;
+    let project_id = common::create_project(&server).await;
+    let created: serde_json::Value = server
+        .post("/tasks")
+        .json(&json!({"project_id": project_id, "title": "Keep"}))
+        .await
+        .json();
+    let id = created["id"].as_str().unwrap();
+
+    for field in ["title", "description", "project_id", "column_id"] {
+        let response = server
+            .put(&format!("/tasks/{id}"))
+            .json(&json!({ field: null }))
+            .await;
+
+        response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        let message = response.text();
+        assert!(message.contains(field), "{field}: {message}");
+    }
+
+    let fetched: serde_json::Value = server.get(&format!("/tasks/{id}")).await.json();
+    assert_eq!(fetched["title"], "Keep");
+}
