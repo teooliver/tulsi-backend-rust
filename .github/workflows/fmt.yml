@@ -1,0 +1,17 @@
+# Fails a push or pull request whose Rust code isn't formatted with rustfmt's
+# default style. The same check runs locally in .githooks/pre-commit.
+name: fmt
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rustup reads rust-toolchain.toml, so this installs the pinned version with rustfmt.
+      - run: rustup toolchain install
+      - run: cargo fmt --all --check

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Refuses a commit when the workspace isn't formatted with rustfmt's default style.
+# Enable once per clone with `make hooks` (sets core.hooksPath to .githooks).
+# Skip in an emergency with `git commit --no-verify`; CI runs the same check.
+set -euo pipefail
+
+if ! cargo fmt --all --check >/dev/null 2>&1; then
+  echo "pre-commit: code is not formatted. Run 'cargo fmt --all', re-add the files and commit again." >&2
+  exit 1
+fi

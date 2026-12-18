@@ -12,6 +12,9 @@ sudo chown -R vscode:vscode /workspace/target /usr/local/cargo/registry
 cd /workspace
 rustup toolchain install
 
+# Turn on the repo's git hooks (pre-commit runs cargo fmt --all --check); same as `make hooks`.
+git config core.hooksPath .githooks
+
 # psql + jq back the debugging / curl flows documented in the README.
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends postgresql-client jq

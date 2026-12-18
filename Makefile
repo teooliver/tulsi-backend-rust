@@ -1,12 +1,18 @@
 # Shortcuts for local development. Run `make` to list them.
 
-.PHONY: help up run run-neon seed-neon
+.PHONY: help hooks up run run-neon seed-neon
 
 help:
+	@echo "make hooks      enable the git hooks in .githooks (run once per clone)"
 	@echo "make up         start local Postgres (dev + test) and Redis in docker"
 	@echo "make run        run the server against local docker Postgres"
 	@echo "make run-neon   run the server against the Neon branch in .neon (dev)"
 	@echo "make seed-neon  fill the Neon branch in .neon with fake data"
+
+# Git doesn't share hooks through the repo, so each clone opts in here. The
+# pre-commit hook refuses unformatted code (cargo fmt --all --check).
+hooks:
+	git config core.hooksPath .githooks
 
 up:
 	docker compose up -d db db-test redis
