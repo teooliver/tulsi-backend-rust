@@ -193,7 +193,10 @@ pub async fn move_task_to_column(
         .move_task(task_id, input.column_id, input.before_task_id)
         .await
     {
-        Ok(MoveTaskOutcome::Moved { old_column_id, task }) => {
+        Ok(MoveTaskOutcome::Moved {
+            old_column_id,
+            task,
+        }) => {
             // Only a Move to another Column is recorded; a new Position
             // within the same Column isn't.
             if old_column_id != task.column_id {

@@ -8,8 +8,8 @@ use axum::{
 };
 use uuid::Uuid;
 
-use models::user::{UpdateUser, User};
 use models::task::Task;
+use models::user::{UpdateUser, User};
 use repositories::user_repository::UserRepository;
 
 #[utoipa::path(

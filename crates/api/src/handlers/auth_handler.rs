@@ -36,7 +36,11 @@ fn internal_error() -> ApiError {
 
 /// A 401 that also deletes the client's refresh cookie, so it stops retrying a dead token.
 fn unauthorized_and_clear(jar: CookieJar, message: &str) -> Response {
-    (refresh_cookie::clear(jar), error(StatusCode::UNAUTHORIZED, message)).into_response()
+    (
+        refresh_cookie::clear(jar),
+        error(StatusCode::UNAUTHORIZED, message),
+    )
+        .into_response()
 }
 
 /// Issues an access token and stores a new refresh token for `user`, adding
@@ -52,7 +56,11 @@ async fn start_session(
 
     let refresh_token = generate_refresh_token();
     refresh_tokens
-        .create(user.id, &hash_refresh_token(&refresh_token), Utc::now() + REFRESH_TOKEN_TTL)
+        .create(
+            user.id,
+            &hash_refresh_token(&refresh_token),
+            Utc::now() + REFRESH_TOKEN_TTL,
+        )
         .await
         .map_err(|_| internal_error())?;
 
@@ -91,7 +99,10 @@ pub async fn register(
         return Err(error(StatusCode::FORBIDDEN, "Registration is closed."));
     }
 
-    let existing = repo.find_by_email(&input.email).await.map_err(|_| internal_error())?;
+    let existing = repo
+        .find_by_email(&input.email)
+        .await
+        .map_err(|_| internal_error())?;
     if existing.is_some() {
         return Err(error(StatusCode::CONFLICT, "Email already exists"));
     }
@@ -148,7 +159,11 @@ pub async fn login(
     let valid = tokio::task::spawn_blocking(move || {
         PasswordHash::new(&hash)
             .ok()
-            .map(|parsed| Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
+            .map(|parsed| {
+                Argon2::default()
+                    .verify_password(password.as_bytes(), &parsed)
+                    .is_ok()
+            })
             .unwrap_or(false)
     })
     .await
@@ -211,7 +226,11 @@ pub async fn refresh(
         return internal_error().into_response();
     };
 
-    (refresh_cookie::set(jar, new_token, cookies), Json(AuthResponse { token, user })).into_response()
+    (
+        refresh_cookie::set(jar, new_token, cookies),
+        Json(AuthResponse { token, user }),
+    )
+        .into_response()
 }
 
 #[utoipa::path(

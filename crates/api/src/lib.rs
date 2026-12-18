@@ -17,9 +17,9 @@ use observability::{health_handler, livez_handler, metrics_handler, track_http_m
 use repositories::board_repository::BoardRepository;
 use repositories::column_repository::ColumnRepository;
 use repositories::label_repository::LabelRepository;
-use repositories::saved_view_repository::SavedViewRepository;
 use repositories::project_repository::ProjectRepository;
 use repositories::refresh_token_repository::RefreshTokenRepository;
+use repositories::saved_view_repository::SavedViewRepository;
 use repositories::task_history_repository::TaskHistoryRepository;
 use repositories::task_repository::TaskRepository;
 use repositories::user_repository::UserRepository;
@@ -27,8 +27,8 @@ use routes::auth_routes::{auth_protected_routes, auth_routes};
 use routes::board_routes::board_routes;
 use routes::column_routes::column_routes;
 use routes::label_routes::label_routes;
-use routes::saved_view_routes::saved_view_routes;
 use routes::project_routes::project_routes;
+use routes::saved_view_routes::saved_view_routes;
 use routes::task_routes::task_routes;
 use routes::user_routes::user_routes;
 

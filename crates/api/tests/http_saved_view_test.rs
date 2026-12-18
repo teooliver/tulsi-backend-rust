@@ -41,10 +41,7 @@ async fn create_saved_view_returns_201_with_body() {
 
     let response = server
         .post("/saved-views")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .json(&json!({
             "name": "Sprint 1",
             "filters": {}
@@ -69,29 +66,20 @@ async fn list_saved_views_returns_200_scoped_to_user() {
     for name in ["View A", "View B"] {
         server
             .post("/saved-views")
-            .add_header(
-                axum::http::header::AUTHORIZATION,
-                bearer(&token1),
-            )
+            .add_header(axum::http::header::AUTHORIZATION, bearer(&token1))
             .json(&json!({"name": name, "filters": {}}))
             .await;
     }
     // user2 creates one saved_view
     server
         .post("/saved-views")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token2),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token2))
         .json(&json!({"name": "View C", "filters": {}}))
         .await;
 
     let response = server
         .get("/saved-views")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token1),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token1))
         .await;
 
     response.assert_status_ok();
@@ -106,10 +94,7 @@ async fn get_saved_view_returns_200() {
 
     let created: serde_json::Value = server
         .post("/saved-views")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .json(&json!({"name": "My Saved View", "filters": {}}))
         .await
         .json();
@@ -117,10 +102,7 @@ async fn get_saved_view_returns_200() {
 
     let response = server
         .get(&format!("/saved-views/{id}"))
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .await;
 
     response.assert_status_ok();
@@ -137,10 +119,7 @@ async fn get_saved_view_another_users_saved_view_returns_404() {
 
     let created: serde_json::Value = server
         .post("/saved-views")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token1),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token1))
         .json(&json!({"name": "Private Saved View", "filters": {}}))
         .await
         .json();
@@ -148,10 +127,7 @@ async fn get_saved_view_another_users_saved_view_returns_404() {
 
     let response = server
         .get(&format!("/saved-views/{id}"))
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token2),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token2))
         .await;
 
     response.assert_status(StatusCode::NOT_FOUND);
@@ -164,10 +140,7 @@ async fn update_saved_view_returns_200() {
 
     let created: serde_json::Value = server
         .post("/saved-views")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .json(&json!({"name": "Old Name", "filters": {}}))
         .await
         .json();
@@ -175,10 +148,7 @@ async fn update_saved_view_returns_200() {
 
     let response = server
         .put(&format!("/saved-views/{id}"))
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .json(&json!({"name": "New Name"}))
         .await;
 
@@ -194,10 +164,7 @@ async fn delete_saved_view_returns_204() {
 
     let created: serde_json::Value = server
         .post("/saved-views")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .json(&json!({"name": "To Delete", "filters": {}}))
         .await
         .json();
@@ -205,20 +172,14 @@ async fn delete_saved_view_returns_204() {
 
     server
         .delete(&format!("/saved-views/{id}"))
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .await
         .assert_status(StatusCode::NO_CONTENT);
 
     // Verify it's gone
     server
         .get(&format!("/saved-views/{id}"))
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .await
         .assert_status(StatusCode::NOT_FOUND);
 }
@@ -239,10 +200,7 @@ async fn execute_saved_view_returns_matching_tasks() {
     // Create a task authored by this user via the API (sets author from JWT)
     server
         .post("/tasks")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .json(&json!({"title": "My task", "project_id": project["id"]}))
         .await
         .assert_status(StatusCode::CREATED);
@@ -251,20 +209,14 @@ async fn execute_saved_view_returns_matching_tasks() {
     // a different user without a separate account, so just create another)
     server
         .post("/tasks")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .json(&json!({"title": "Also mine", "project_id": project["id"]}))
         .await;
 
     // Saved View filtering by author = current user
     let saved_view: serde_json::Value = server
         .post("/saved-views")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .json(&json!({
             "name": "My tasks",
             "filters": {
@@ -277,10 +229,7 @@ async fn execute_saved_view_returns_matching_tasks() {
 
     let response = server
         .get(&format!("/saved-views/{saved_view_id}/tasks"))
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .await;
 
     response.assert_status_ok();
@@ -303,20 +252,14 @@ async fn execute_saved_view_empty_filters_returns_all_tasks() {
     for title in ["T1", "T2", "T3"] {
         server
             .post("/tasks")
-            .add_header(
-                axum::http::header::AUTHORIZATION,
-                bearer(&token),
-            )
+            .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
             .json(&json!({"title": title, "project_id": project["id"]}))
             .await;
     }
 
     let saved_view: serde_json::Value = server
         .post("/saved-views")
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .json(&json!({"name": "Everything", "filters": {}}))
         .await
         .json();
@@ -324,10 +267,7 @@ async fn execute_saved_view_empty_filters_returns_all_tasks() {
 
     let tasks: Vec<serde_json::Value> = server
         .get(&format!("/saved-views/{saved_view_id}/tasks"))
-        .add_header(
-            axum::http::header::AUTHORIZATION,
-            bearer(&token),
-        )
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
         .await
         .json();
 

@@ -1,9 +1,9 @@
+use crate::update_field::reject_null;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 use uuid::Uuid;
-use crate::update_field::reject_null;
 
 #[derive(Debug, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct Project {
@@ -55,7 +55,9 @@ pub fn is_valid_prefix(prefix: &str) -> bool {
     let bytes = prefix.as_bytes();
     (2..=5).contains(&bytes.len())
         && bytes[0].is_ascii_uppercase()
-        && bytes.iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
         && !RESERVED_PREFIXES.contains(&prefix)
 }
 

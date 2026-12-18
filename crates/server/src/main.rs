@@ -1,7 +1,7 @@
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use axum::http::{HeaderValue, Method};
-use tower_http::cors::{AllowHeaders, CorsLayer};
 use cache::RedisCache;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tower_http::cors::{AllowHeaders, CorsLayer};
 
 #[tokio::main]
 async fn main() {
@@ -91,7 +91,11 @@ async fn main() {
     let registration_open = std::env::var("REGISTRATION_ENABLED").is_ok_and(|v| v == "true");
     tracing::info!(
         "Registration (POST /auth/register): {}.",
-        if registration_open { "open" } else { "closed; set REGISTRATION_ENABLED=true to open it" },
+        if registration_open {
+            "open"
+        } else {
+            "closed; set REGISTRATION_ENABLED=true to open it"
+        },
     );
 
     let auth_config = api::AuthConfig {
@@ -191,8 +195,8 @@ const DEV_FRONTEND_ORIGIN: &str = "http://localhost:5173";
 /// cookie). Credentialed CORS can't use a wildcard, so origins are listed
 /// explicitly in `CORS_ALLOWED_ORIGINS` (comma-separated).
 fn cors_layer() -> CorsLayer {
-    let origins = std::env::var("CORS_ALLOWED_ORIGINS")
-        .unwrap_or_else(|_| DEV_FRONTEND_ORIGIN.to_string());
+    let origins =
+        std::env::var("CORS_ALLOWED_ORIGINS").unwrap_or_else(|_| DEV_FRONTEND_ORIGIN.to_string());
     let origins: Vec<HeaderValue> = origins
         .split(',')
         .map(str::trim)
@@ -207,6 +211,12 @@ fn cors_layer() -> CorsLayer {
     CorsLayer::new()
         .allow_origin(origins)
         .allow_credentials(true)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers(AllowHeaders::mirror_request())
 }

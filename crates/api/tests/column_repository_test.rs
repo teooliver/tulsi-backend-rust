@@ -258,15 +258,19 @@ async fn test_find_tasks_in_column() {
 
     for title in ["Task 1", "Task 2"] {
         task_repo
-            .create(author, CreateTask {
-                title: title.to_string(),
-                description: None,
-                project_id: project,
-                assigned_to: None,
-                column_id: Some(column.id),
-            })
+            .create(
+                author,
+                CreateTask {
+                    title: title.to_string(),
+                    description: None,
+                    project_id: project,
+                    assigned_to: None,
+                    column_id: Some(column.id),
+                },
+            )
             .await
-            .unwrap().unwrap();
+            .unwrap()
+            .unwrap();
     }
 
     let tasks = repo.find_tasks(column.id).await.unwrap();
@@ -304,20 +308,26 @@ async fn test_move_task_to_column() {
         .unwrap();
 
     let task = task_repo
-        .create(author, CreateTask {
-            title: "Move me".to_string(),
-            description: None,
-            project_id: project,
-            assigned_to: None,
-            column_id: Some(col_todo.id),
-        })
+        .create(
+            author,
+            CreateTask {
+                title: "Move me".to_string(),
+                description: None,
+                project_id: project,
+                assigned_to: None,
+                column_id: Some(col_todo.id),
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     assert_eq!(task.column_id, Some(col_todo.id));
 
-    let MoveTaskOutcome::Moved { old_column_id, task: moved } =
-        repo.move_task(task.id, col_done.id, None).await.unwrap()
+    let MoveTaskOutcome::Moved {
+        old_column_id,
+        task: moved,
+    } = repo.move_task(task.id, col_done.id, None).await.unwrap()
     else {
         panic!("task should have moved");
     };
@@ -351,7 +361,10 @@ async fn test_move_task_not_found() {
         .await
         .unwrap();
 
-    let result = repo.move_task(Uuid::new_v4(), column.id, None).await.unwrap();
+    let result = repo
+        .move_task(Uuid::new_v4(), column.id, None)
+        .await
+        .unwrap();
     assert!(matches!(result, MoveTaskOutcome::TaskNotFound));
 }
 
@@ -364,7 +377,13 @@ async fn test_concurrent_reorders_keep_every_task_once() {
     let project = common::make_project(&pool).await;
     let board_id = create_test_board(&board_repo).await;
     let column = repo
-        .create(board_id, CreateColumn { name: "Busy".to_string(), position: Some(0) })
+        .create(
+            board_id,
+            CreateColumn {
+                name: "Busy".to_string(),
+                position: Some(0),
+            },
+        )
         .await
         .unwrap();
 
@@ -372,13 +391,16 @@ async fn test_concurrent_reorders_keep_every_task_once() {
     let mut ids = Vec::new();
     for i in 0..10 {
         let task = task_repo
-            .create(author, CreateTask {
-                title: format!("T{i}"),
-                description: None,
-                project_id: project,
-                assigned_to: None,
-                column_id: Some(column.id),
-            })
+            .create(
+                author,
+                CreateTask {
+                    title: format!("T{i}"),
+                    description: None,
+                    project_id: project,
+                    assigned_to: None,
+                    column_id: Some(column.id),
+                },
+            )
             .await
             .unwrap()
             .unwrap();
@@ -398,11 +420,16 @@ async fn test_concurrent_reorders_keep_every_task_once() {
         let repo = wide_repo.clone();
         let task = ids[i % ids.len()];
         // Alternate between "to the bottom" and "above another Task".
-        let before = (i % 2 == 0).then(|| ids[(i * 7 + 3) % ids.len()]).filter(|b| *b != task);
+        let before = (i % 2 == 0)
+            .then(|| ids[(i * 7 + 3) % ids.len()])
+            .filter(|b| *b != task);
         reorders.spawn(async move { repo.move_task(task, column.id, before).await.unwrap() });
     }
     for outcome in reorders.join_all().await {
-        assert!(matches!(outcome, MoveTaskOutcome::Moved { .. }), "{outcome:?}");
+        assert!(
+            matches!(outcome, MoveTaskOutcome::Moved { .. }),
+            "{outcome:?}"
+        );
     }
 
     let positions: Vec<(Uuid, i32)> = sqlx::query_as(

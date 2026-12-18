@@ -214,9 +214,7 @@ async fn list_project_tasks_returns_empty_for_new_project() {
         .json();
     let project_id = project["id"].as_str().unwrap();
 
-    let response = server
-        .get(&format!("/projects/{project_id}/tasks"))
-        .await;
+    let response = server.get(&format!("/projects/{project_id}/tasks")).await;
 
     response.assert_status_ok();
     let body: Vec<serde_json::Value> = response.json();
@@ -256,9 +254,7 @@ async fn list_project_tasks_returns_assigned_tasks() {
         .json(&json!({"title": "Unrelated task", "project_id": other_project_id}))
         .await;
 
-    let response = server
-        .get(&format!("/projects/{project_id}/tasks"))
-        .await;
+    let response = server.get(&format!("/projects/{project_id}/tasks")).await;
 
     response.assert_status_ok();
     let body: Vec<serde_json::Value> = response.json();
@@ -286,7 +282,10 @@ async fn create_project_returns_prefix() {
 async fn create_project_without_prefix_returns_422() {
     let server = setup().await;
 
-    let response = server.post("/projects").json(&json!({"name": "Website"})).await;
+    let response = server
+        .post("/projects")
+        .json(&json!({"name": "Website"}))
+        .await;
 
     response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
 }

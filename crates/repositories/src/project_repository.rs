@@ -114,7 +114,11 @@ impl ProjectRepository {
             return Ok(UpdateProjectOutcome::NotFound);
         };
 
-        if input.prefix.as_ref().is_some_and(|prefix| *prefix != current_prefix) {
+        if input
+            .prefix
+            .as_ref()
+            .is_some_and(|prefix| *prefix != current_prefix)
+        {
             let (has_tasks,): (bool,) =
                 sqlx::query_as("SELECT EXISTS (SELECT 1 FROM tasks WHERE project_id = $1)")
                     .bind(id)
@@ -187,7 +191,9 @@ impl ProjectRepository {
         if let Some(cache) = &self.cache {
             let key = keys::project(id);
             let tasks_key = keys::project_tasks(id);
-            cache.delete(&[key.as_str(), keys::PROJECTS_ALL, tasks_key.as_str()]).await;
+            cache
+                .delete(&[key.as_str(), keys::PROJECTS_ALL, tasks_key.as_str()])
+                .await;
         }
 
         Ok(DeleteProjectOutcome::Deleted)

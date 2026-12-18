@@ -29,7 +29,11 @@ async fn requests_are_counted_by_route_template_not_raw_path() {
     let counted = series(
         &body,
         "http_requests_total",
-        &[r#"method="GET""#, r#"route="/boards/{id}""#, r#"status="404""#],
+        &[
+            r#"method="GET""#,
+            r#"route="/boards/{id}""#,
+            r#"status="404""#,
+        ],
     );
     assert_eq!(counted.len(), 1, "metrics body:\n{body}");
     assert!(
@@ -72,5 +76,8 @@ async fn unmatched_paths_share_one_route_label() {
         &[r#"route="unmatched""#, r#"status="404""#],
     );
     assert_eq!(counted.len(), 1, "metrics body:\n{body}");
-    assert!(!body.contains("no-such-path"), "raw path leaked into labels:\n{body}");
+    assert!(
+        !body.contains("no-such-path"),
+        "raw path leaked into labels:\n{body}"
+    );
 }

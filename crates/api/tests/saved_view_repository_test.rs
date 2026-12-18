@@ -28,7 +28,11 @@ async fn setup() -> Repos {
 
 async fn make_user(users: &UserRepository) -> Uuid {
     users
-        .create("Test User", &format!("user_{}@test.com", Uuid::new_v4()), "")
+        .create(
+            "Test User",
+            &format!("user_{}@test.com", Uuid::new_v4()),
+            "",
+        )
         .await
         .unwrap()
         .id
@@ -49,7 +53,11 @@ async fn test_create_saved_view() {
     let r = setup().await;
     let owner = make_user(&r.users).await;
 
-    let saved_view = r.saved_views.create(owner, empty_saved_view("Sprint 1")).await.unwrap();
+    let saved_view = r
+        .saved_views
+        .create(owner, empty_saved_view("Sprint 1"))
+        .await
+        .unwrap();
 
     assert_eq!(saved_view.name, "Sprint 1");
     assert_eq!(saved_view.description, "");
@@ -83,9 +91,18 @@ async fn test_find_all_by_owner_scoped_to_owner() {
     let owner1 = make_user(&r.users).await;
     let owner2 = make_user(&r.users).await;
 
-    r.saved_views.create(owner1, empty_saved_view("View A")).await.unwrap();
-    r.saved_views.create(owner1, empty_saved_view("View B")).await.unwrap();
-    r.saved_views.create(owner2, empty_saved_view("View C")).await.unwrap();
+    r.saved_views
+        .create(owner1, empty_saved_view("View A"))
+        .await
+        .unwrap();
+    r.saved_views
+        .create(owner1, empty_saved_view("View B"))
+        .await
+        .unwrap();
+    r.saved_views
+        .create(owner2, empty_saved_view("View C"))
+        .await
+        .unwrap();
 
     let owner1_saved_views = r.saved_views.find_all_by_owner(owner1).await.unwrap();
     let owner2_saved_views = r.saved_views.find_all_by_owner(owner2).await.unwrap();
@@ -99,7 +116,11 @@ async fn test_find_all_by_owner_scoped_to_owner() {
 async fn test_find_by_id_and_owner_returns_saved_view() {
     let r = setup().await;
     let owner = make_user(&r.users).await;
-    let saved_view = r.saved_views.create(owner, empty_saved_view("My Saved View")).await.unwrap();
+    let saved_view = r
+        .saved_views
+        .create(owner, empty_saved_view("My Saved View"))
+        .await
+        .unwrap();
 
     let found = r
         .saved_views
@@ -116,7 +137,11 @@ async fn test_find_by_id_and_owner_wrong_owner_returns_none() {
     let r = setup().await;
     let owner = make_user(&r.users).await;
     let other = make_user(&r.users).await;
-    let saved_view = r.saved_views.create(owner, empty_saved_view("My Saved View")).await.unwrap();
+    let saved_view = r
+        .saved_views
+        .create(owner, empty_saved_view("My Saved View"))
+        .await
+        .unwrap();
 
     let found = r
         .saved_views
@@ -131,7 +156,11 @@ async fn test_find_by_id_and_owner_wrong_owner_returns_none() {
 async fn test_update_saved_view_name() {
     let r = setup().await;
     let owner = make_user(&r.users).await;
-    let saved_view = r.saved_views.create(owner, empty_saved_view("Old Name")).await.unwrap();
+    let saved_view = r
+        .saved_views
+        .create(owner, empty_saved_view("Old Name"))
+        .await
+        .unwrap();
 
     let updated = r
         .saved_views
@@ -156,7 +185,11 @@ async fn test_update_saved_view_name() {
 async fn test_update_saved_view_filters() {
     let r = setup().await;
     let owner = make_user(&r.users).await;
-    let saved_view = r.saved_views.create(owner, empty_saved_view("Saved View")).await.unwrap();
+    let saved_view = r
+        .saved_views
+        .create(owner, empty_saved_view("Saved View"))
+        .await
+        .unwrap();
     let user_id = make_user(&r.users).await;
 
     let updated = r
@@ -185,7 +218,11 @@ async fn test_update_saved_view_wrong_owner_returns_none() {
     let r = setup().await;
     let owner = make_user(&r.users).await;
     let other = make_user(&r.users).await;
-    let saved_view = r.saved_views.create(owner, empty_saved_view("Saved View")).await.unwrap();
+    let saved_view = r
+        .saved_views
+        .create(owner, empty_saved_view("Saved View"))
+        .await
+        .unwrap();
 
     let result = r
         .saved_views
@@ -208,12 +245,20 @@ async fn test_update_saved_view_wrong_owner_returns_none() {
 async fn test_delete_saved_view() {
     let r = setup().await;
     let owner = make_user(&r.users).await;
-    let saved_view = r.saved_views.create(owner, empty_saved_view("To Delete")).await.unwrap();
+    let saved_view = r
+        .saved_views
+        .create(owner, empty_saved_view("To Delete"))
+        .await
+        .unwrap();
 
     let deleted = r.saved_views.delete(saved_view.id, owner).await.unwrap();
     assert!(deleted);
 
-    let found = r.saved_views.find_by_id_and_owner(saved_view.id, owner).await.unwrap();
+    let found = r
+        .saved_views
+        .find_by_id_and_owner(saved_view.id, owner)
+        .await
+        .unwrap();
     assert!(found.is_none());
 }
 
@@ -222,7 +267,11 @@ async fn test_delete_saved_view_wrong_owner_returns_false() {
     let r = setup().await;
     let owner = make_user(&r.users).await;
     let other = make_user(&r.users).await;
-    let saved_view = r.saved_views.create(owner, empty_saved_view("Saved View")).await.unwrap();
+    let saved_view = r
+        .saved_views
+        .create(owner, empty_saved_view("Saved View"))
+        .await
+        .unwrap();
 
     let deleted = r.saved_views.delete(saved_view.id, other).await.unwrap();
     assert!(!deleted);
@@ -251,15 +300,19 @@ async fn test_find_tasks_for_saved_view_empty_filters_returns_all_tasks() {
 
     for title in ["Task 1", "Task 2", "Task 3"] {
         r.tasks
-            .create(r.author, CreateTask {
-                title: title.to_string(),
-                description: None,
-                project_id: r.project,
-                assigned_to: None,
-                column_id: None,
-            })
+            .create(
+                r.author,
+                CreateTask {
+                    title: title.to_string(),
+                    description: None,
+                    project_id: r.project,
+                    assigned_to: None,
+                    column_id: None,
+                },
+            )
             .await
-            .unwrap().unwrap();
+            .unwrap()
+            .unwrap();
     }
 
     let saved_view = r
@@ -292,25 +345,33 @@ async fn test_find_tasks_for_saved_view_assigned_to_filter() {
     let assignee = make_user(&r.users).await;
 
     r.tasks
-        .create(r.author, CreateTask {
-            title: "Assigned".to_string(),
-            description: None,
-            project_id: r.project,
-            assigned_to: Some(assignee),
-            column_id: None,
-        })
+        .create(
+            r.author,
+            CreateTask {
+                title: "Assigned".to_string(),
+                description: None,
+                project_id: r.project,
+                assigned_to: Some(assignee),
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
     r.tasks
-        .create(r.author, CreateTask {
-            title: "Unassigned".to_string(),
-            description: None,
-            project_id: r.project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            r.author,
+            CreateTask {
+                title: "Unassigned".to_string(),
+                description: None,
+                project_id: r.project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     let saved_view = r
         .saved_views
@@ -348,26 +409,34 @@ async fn test_find_tasks_for_saved_view_multiple_assignees() {
 
     for (title, assignee) in [("Alice task", alice), ("Bob task", bob)] {
         r.tasks
-            .create(r.author, CreateTask {
-                title: title.to_string(),
-                description: None,
-                project_id: r.project,
-                assigned_to: Some(assignee),
-                column_id: None,
-            })
+            .create(
+                r.author,
+                CreateTask {
+                    title: title.to_string(),
+                    description: None,
+                    project_id: r.project,
+                    assigned_to: Some(assignee),
+                    column_id: None,
+                },
+            )
             .await
-            .unwrap().unwrap();
+            .unwrap()
+            .unwrap();
     }
     r.tasks
-        .create(r.author, CreateTask {
-            title: "No one's task".to_string(),
-            description: None,
-            project_id: r.project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            r.author,
+            CreateTask {
+                title: "No one's task".to_string(),
+                description: None,
+                project_id: r.project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     let saved_view = r
         .saved_views
@@ -402,25 +471,33 @@ async fn test_find_tasks_for_saved_view_author_filter() {
     let author = make_user(&r.users).await;
 
     r.tasks
-        .create(author, CreateTask {
-            title: "By author".to_string(),
-            description: None,
-            project_id: r.project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            author,
+            CreateTask {
+                title: "By author".to_string(),
+                description: None,
+                project_id: r.project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
     r.tasks
-        .create(r.author, CreateTask {
-            title: "By another user".to_string(),
-            description: None,
-            project_id: r.project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            r.author,
+            CreateTask {
+                title: "By another user".to_string(),
+                description: None,
+                project_id: r.project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     let saved_view = r
         .saved_views
@@ -457,15 +534,19 @@ async fn test_find_tasks_for_saved_view_date_filter() {
     // Insert task, then capture its created_at for the filter
     let task = r
         .tasks
-        .create(r.author, CreateTask {
-            title: "Old task".to_string(),
-            description: None,
-            project_id: r.project,
-            assigned_to: None,
-            column_id: None,
-        })
+        .create(
+            r.author,
+            CreateTask {
+                title: "Old task".to_string(),
+                description: None,
+                project_id: r.project,
+                assigned_to: None,
+                column_id: None,
+            },
+        )
         .await
-        .unwrap().unwrap();
+        .unwrap()
+        .unwrap();
 
     // created_before = task's own created_at excludes it; use a future time to include it
     let future = chrono::Utc::now() + chrono::Duration::hours(1);

@@ -316,9 +316,15 @@ async fn deleting_a_project_is_refused_while_it_has_tasks_then_clears_its_lists(
         .delete(&format!("/projects/{}", f.project_a))
         .await
         .assert_status(StatusCode::CONFLICT);
-    assert_eq!(get(&server, &format!("/tasks/{task}")).await["project_id"], f.project_a.as_str());
+    assert_eq!(
+        get(&server, &format!("/tasks/{task}")).await["project_id"],
+        f.project_a.as_str()
+    );
 
-    server.delete(&format!("/tasks/{task}")).await.assert_status(StatusCode::NO_CONTENT);
+    server
+        .delete(&format!("/tasks/{task}"))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
     server
         .delete(&format!("/projects/{}", f.project_a))
         .await
@@ -332,7 +338,10 @@ async fn deleting_a_project_is_refused_while_it_has_tasks_then_clears_its_lists(
         .get(&format!("/projects/{}/tasks", f.project_a))
         .await
         .assert_status(StatusCode::NOT_FOUND);
-    assert_eq!(ids(&get(&server, "/projects").await), [f.project_b.as_str()]);
+    assert_eq!(
+        ids(&get(&server, "/projects").await),
+        [f.project_b.as_str()]
+    );
 }
 
 #[tokio::test]
@@ -501,8 +510,16 @@ async fn changed_prefix_replaces_cached_project() {
         .await
         .assert_status_ok();
 
-    assert_eq!(get(&server, &format!("/projects/{}", f.project_b)).await["prefix"], "PBB");
+    assert_eq!(
+        get(&server, &format!("/projects/{}", f.project_b)).await["prefix"],
+        "PBB"
+    );
     let projects = get(&server, "/projects").await;
-    let b = projects.as_array().unwrap().iter().find(|p| p["id"] == f.project_b.as_str()).unwrap();
+    let b = projects
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == f.project_b.as_str())
+        .unwrap();
     assert_eq!(b["prefix"], "PBB");
 }

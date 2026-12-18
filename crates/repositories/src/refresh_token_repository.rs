@@ -42,7 +42,10 @@ impl RefreshTokenRepository {
         .await
     }
 
-    pub async fn find_by_hash(&self, token_hash: &str) -> Result<Option<RefreshToken>, sqlx::Error> {
+    pub async fn find_by_hash(
+        &self,
+        token_hash: &str,
+    ) -> Result<Option<RefreshToken>, sqlx::Error> {
         sqlx::query_as::<_, RefreshToken>("SELECT * FROM refresh_tokens WHERE token_hash = $1")
             .bind(token_hash)
             .fetch_optional(&self.pool)
@@ -80,7 +83,9 @@ impl RefreshTokenRepository {
             .execute(&mut *tx)
             .await?;
             tx.commit().await?;
-            return Ok(RotateOutcome::Reused { user_id: token.user_id });
+            return Ok(RotateOutcome::Reused {
+                user_id: token.user_id,
+            });
         }
 
         if token.revoked_at.is_some() || token.expires_at <= Utc::now() {
@@ -101,7 +106,9 @@ impl RefreshTokenRepository {
         .await?;
         tx.commit().await?;
 
-        Ok(RotateOutcome::Rotated { user_id: token.user_id })
+        Ok(RotateOutcome::Rotated {
+            user_id: token.user_id,
+        })
     }
 
     /// Revokes one token (logout). Returns whether an active token was revoked.

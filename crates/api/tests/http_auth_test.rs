@@ -132,10 +132,7 @@ async fn me_returns_the_logged_in_user() {
     let server = setup().await;
     let token = common::auth_token(&server).await;
 
-    let response = server
-        .get("/auth/me")
-        .authorization_bearer(token)
-        .await;
+    let response = server.get("/auth/me").authorization_bearer(token).await;
 
     response.assert_status_ok();
     let body: serde_json::Value = response.json();
@@ -146,7 +143,10 @@ async fn me_returns_the_logged_in_user() {
 async fn me_without_token_returns_401() {
     let server = setup().await;
 
-    server.get("/auth/me").await.assert_status(StatusCode::UNAUTHORIZED);
+    server
+        .get("/auth/me")
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

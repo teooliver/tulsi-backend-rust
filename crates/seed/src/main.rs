@@ -2,9 +2,9 @@ use argon2::{
     Argon2,
     password_hash::{PasswordHasher, SaltString, rand_core::OsRng},
 };
+use fake::Fake;
 use fake::faker::company::en::{BsAdj, BsNoun, CatchPhrase, CompanyName};
 use fake::faker::lorem::en::{Paragraph, Sentence};
-use fake::Fake;
 use rand::prelude::IndexedRandom;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
@@ -42,14 +42,13 @@ async fn create_board(pool: &sqlx::PgPool) -> Uuid {
     let name: String = CompanyName().fake();
     let description: String = CatchPhrase().fake();
 
-    let row: (Uuid,) = sqlx::query_as(
-        "INSERT INTO boards (name, description) VALUES ($1, $2) RETURNING id",
-    )
-    .bind(&name)
-    .bind(&description)
-    .fetch_one(pool)
-    .await
-    .expect("Failed to create board");
+    let row: (Uuid,) =
+        sqlx::query_as("INSERT INTO boards (name, description) VALUES ($1, $2) RETURNING id")
+            .bind(&name)
+            .bind(&description)
+            .fetch_one(pool)
+            .await
+            .expect("Failed to create board");
 
     println!("Created board: {} ({})", name, row.0);
     row.0
@@ -85,11 +84,19 @@ async fn create_project(pool: &sqlx::PgPool) -> Uuid {
         .map(|c| c.to_ascii_uppercase())
         .take(3)
         .collect();
-    let base = if initials.len() < 2 || initials == "TUL" { "PRJ".to_string() } else { initials };
+    let base = if initials.len() < 2 || initials == "TUL" {
+        "PRJ".to_string()
+    } else {
+        initials
+    };
 
     let mut attempt = 1;
     let row: (Uuid, String) = loop {
-        let prefix = if attempt == 1 { base.clone() } else { format!("{base}{attempt}") };
+        let prefix = if attempt == 1 {
+            base.clone()
+        } else {
+            format!("{base}{attempt}")
+        };
         let inserted: Option<(Uuid, String)> = sqlx::query_as(
             "INSERT INTO projects (name, prefix, description) VALUES ($1, $2, $3)
              ON CONFLICT (prefix) DO NOTHING RETURNING id, prefix",

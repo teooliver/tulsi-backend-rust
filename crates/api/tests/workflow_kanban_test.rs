@@ -159,10 +159,7 @@ async fn delete_user_nullifies_task_assignment() {
         .assert_status(StatusCode::NO_CONTENT);
 
     // Task should still exist but assigned_to should be null
-    let task: serde_json::Value = server
-        .get(&format!("/tasks/{task_id}"))
-        .await
-        .json();
+    let task: serde_json::Value = server.get(&format!("/tasks/{task_id}")).await.json();
     assert!(task["assigned_to"].is_null());
 }
 
@@ -193,7 +190,10 @@ async fn delete_project_with_tasks_returns_409() {
     let task: serde_json::Value = server.get(&format!("/tasks/{task_id}")).await.json();
     assert_eq!(task["project_id"], project_id);
 
-    server.delete(&format!("/tasks/{task_id}")).await.assert_status(StatusCode::NO_CONTENT);
+    server
+        .delete(&format!("/tasks/{task_id}"))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
     server
         .delete(&format!("/projects/{project_id}"))
         .await
@@ -248,10 +248,8 @@ async fn task_with_full_associations() {
     assert_eq!(task["column_id"], column_id);
 
     // Verify it shows up in all the right places
-    let user_tasks: Vec<serde_json::Value> = server
-        .get(&format!("/users/{user_id}/tasks"))
-        .await
-        .json();
+    let user_tasks: Vec<serde_json::Value> =
+        server.get(&format!("/users/{user_id}/tasks")).await.json();
     assert_eq!(user_tasks.len(), 1);
     assert_eq!(user_tasks[0]["id"], task_id);
 

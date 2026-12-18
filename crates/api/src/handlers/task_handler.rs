@@ -69,7 +69,10 @@ pub async fn get_task_by_reference(
     State(repo): State<Arc<TaskRepository>>,
     Path(reference): Path<String>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    match repo.find_by_reference(&reference.to_ascii_uppercase()).await {
+    match repo
+        .find_by_reference(&reference.to_ascii_uppercase())
+        .await
+    {
         Ok(Some(task)) => Ok(Json(task)),
         Ok(None) => Err(StatusCode::NOT_FOUND),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
@@ -256,7 +259,13 @@ pub async fn delete_task(
     };
 
     if let Err(e) = history_repo
-        .record(id, auth_user.user_id, TaskEventType::TaskDeleted, Some(task.title), None)
+        .record(
+            id,
+            auth_user.user_id,
+            TaskEventType::TaskDeleted,
+            Some(task.title),
+            None,
+        )
         .await
     {
         tracing::warn!("Failed to record task deletion history: {e}");
