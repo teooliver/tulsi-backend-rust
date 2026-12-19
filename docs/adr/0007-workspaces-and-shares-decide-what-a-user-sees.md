@@ -51,7 +51,7 @@ this ADR if building them changes a decision.
   Prefixes and Users would still be shared across every group, and we'd
   have to rework it when the second company arrives.
 - **Workspace Members see everything in the Workspace.** Simpler: no Shares
-  inside a Workspace. Rejected, because then inviting a friend to see one
+  inside a Workspace. Rejected, because then adding a friend to see one
   Board shows them all your work.
 - **Task visibility follows its Board.** Rejected. A Task can be in no
   Column, and a Project's Tasks can sit on several Boards, so one Task
