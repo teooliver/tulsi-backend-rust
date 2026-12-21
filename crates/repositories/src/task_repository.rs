@@ -148,7 +148,7 @@ impl TaskRepository {
         // the cache keys of both the old and the new placement can be deleted.
         let row = sqlx::query(
             "WITH old AS (
-                SELECT id, column_id, project_id, assigned_to FROM tasks
+                SELECT id, column_id, assigned_to FROM tasks
                 WHERE id = $1 AND deleted_at IS NULL
                 FOR UPDATE
             )
@@ -164,7 +164,6 @@ impl TaskRepository {
             WHERE t.id = old.id AND t.deleted_at IS NULL
             RETURNING t.*,
                 old.column_id AS old_column_id,
-                old.project_id AS old_project_id,
                 old.assigned_to AS old_assigned_to",
         )
         .bind(id)
@@ -189,7 +188,6 @@ impl TaskRepository {
         let old = TaskPlacement {
             id,
             column_id: row.try_get("old_column_id")?,
-            project_id: row.try_get("old_project_id")?,
             assigned_to: row.try_get("old_assigned_to")?,
         };
 

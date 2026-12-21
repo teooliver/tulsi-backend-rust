@@ -204,6 +204,49 @@ async fn moved_task_updates_column_and_other_lists() {
 }
 
 #[tokio::test]
+async fn renaming_a_column_or_board_shows_in_project_tasks() {
+    let server = setup().await;
+    let f = fixture(&server).await;
+    f.create_task(&server).await;
+    let project_tasks = format!("/projects/{}/tasks", f.project_a);
+    let listed = get(&server, &project_tasks).await;
+    assert_eq!(listed[0]["column_name"], "A");
+    assert_eq!(listed[0]["board_name"], "Board");
+
+    server
+        .put(&format!("/boards/{}/columns/{}", f.board, f.column_a))
+        .json(&json!({"name": "Doing"}))
+        .await
+        .assert_status_ok();
+    server
+        .put(&format!("/boards/{}", f.board))
+        .json(&json!({"name": "Roadmap"}))
+        .await
+        .assert_status_ok();
+
+    let listed = get(&server, &project_tasks).await;
+    assert_eq!(listed[0]["column_name"], "Doing");
+    assert_eq!(listed[0]["board_name"], "Roadmap");
+}
+
+#[tokio::test]
+async fn moved_task_shows_its_new_column_name_in_project_tasks() {
+    let server = setup().await;
+    let f = fixture(&server).await;
+    let task = f.create_task(&server).await;
+    let project_tasks = format!("/projects/{}/tasks", f.project_a);
+    assert_eq!(get(&server, &project_tasks).await[0]["column_name"], "A");
+
+    server
+        .put(&format!("/tasks/{task}/move"))
+        .json(&json!({"column_id": f.column_b}))
+        .await
+        .assert_status_ok();
+
+    assert_eq!(get(&server, &project_tasks).await[0]["column_name"], "B");
+}
+
+#[tokio::test]
 async fn reordered_column_list_is_not_stale() {
     let server = setup().await;
     let f = fixture(&server).await;

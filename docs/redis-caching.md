@@ -66,7 +66,6 @@ tags or versioned keys is recorded in
 | `column:{id}` | One column | `ColumnRepository::find_by_id` |
 | `column:{id}:tasks` | Tasks in a column | `ColumnRepository::find_tasks` |
 | `projects:all` / `project:{id}` | All projects / one project | `ProjectRepository` |
-| `project:{id}:tasks` | A project's tasks | `ProjectRepository::find_tasks` |
 | `tasks:all` / `task:{id}` | All tasks / one task | `TaskRepository` |
 | `users:all` / `user:{id}` | All users / one user | `UserRepository` |
 | `user:{id}:tasks` | Tasks assigned to a user | `UserRepository::find_tasks` |
@@ -74,12 +73,16 @@ tags or versioned keys is recorded in
 | `saved_views:owner:{id}` / `saved_view:{id}` | A user's saved views / one saved view | `SavedViewRepository` (a cached saved view is returned only if its `owner_id` matches the caller) |
 
 Not cached: auth lookups (`find_by_email`, refresh tokens), task history, a
-task's labels, and running a saved view (`GET /saved-views/{id}/tasks`).
+task's labels, running a saved view (`GET /saved-views/{id}/tasks`), and a
+project's tasks (`GET /projects/{id}/tasks`, TUL-022). That list carries the
+name of each task's column and board, so renaming a column or board would have
+to find every project with a task in it to clear the list; reading it from
+Postgres each time is simpler and can't go stale.
 
 ## Invalidation rules
 
 The hard part is that a **task is copied into several keys**: `task:{id}`,
-`tasks:all`, and the lists for its column, project and assignee. Every write
+`tasks:all`, and the lists for its column and assignee. Every write
 that changes a task, whatever field, must delete all of them, **for both the
 old and the new placement** (moving a task from column A to B changes both
 column lists). `TaskPlacement::keys()` returns that set for one task, and
@@ -95,7 +98,7 @@ column lists). `TaskPlacement::keys()` returns that set for one task, and
 | Board update | `board:{id}`, `boards:all` |
 | Board delete | the board's keys, every one of its columns' keys, and the keys of every task in those columns (columns cascade, then tasks get `column_id = NULL`) |
 | Project update | `project:{id}`, `projects:all` |
-| Project delete | `project:{id}`, `projects:all`, `project:{id}:tasks`, and the keys of every task in it (`project_id` becomes `NULL`) |
+| Project delete | `project:{id}`, `projects:all`. It is refused while the project has live tasks, so no cached task changes (Deleted Tasks get `project_id = NULL`, but they aren't cached) |
 | User create / update | `users:all` (+ `user:{id}` on update) |
 | User delete | `user:{id}`, `users:all`, `user:{id}:tasks`, the keys of every task they wrote or are assigned to (`author` / `assigned_to` become `NULL`), and their saved views (cascade) |
 | Label, saved view writes | their own single key and list key |

@@ -69,3 +69,13 @@ Known weaknesses we've chosen not to fix yet. Each entry says what's wrong, why 
 **Fix:** Add a small circuit breaker to `RedisCache`: after a few consecutive failures, skip Redis entirely for a few seconds, then let one request probe it. Upgrading the redis crate (0.27 → current) is also worth doing: newer versions fix the retry backoff calculation that made the defaults so slow.
 
 **Context:** Noted when connection and per-operation timeouts were added (see "When Redis is down" in `docs/redis-caching.md`).
+
+## No index on `tasks.project_id`
+
+**Problem:** `GET /projects/{id}/tasks` filters on `tasks.project_id`, which has no index (Postgres doesn't index foreign keys on its own), so each call scans the live tasks.
+
+**Why it matters:** The list stopped being cached in TUL-022, so every visit to a Project's page runs this query. Cheap at today's size, but it grows with the total number of tasks, not with the Project's.
+
+**Fix:** Add a migration with `CREATE INDEX idx_tasks_project_live ON tasks (project_id, created_at DESC) WHERE deleted_at IS NULL;`, and check the plan with `EXPLAIN ANALYZE` before and after.
+
+**Context:** Noted when `GET /projects/{id}/tasks` gained Column and Board names and lost its cache (TUL-022).
