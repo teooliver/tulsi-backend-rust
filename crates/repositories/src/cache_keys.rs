@@ -3,7 +3,8 @@
 //! as `keys::…` and never build key strings themselves.
 //!
 //! A task is cached on its own (`task:{id}`) and inside every list that
-//! contains it (`tasks:all` and its column, project and assignee lists). Any
+//! contains it (`tasks:all` and its column and assignee lists; a Project's
+//! Task list is not cached). Any
 //! write that changes a task, including a foreign key being set to `NULL` by a
 //! parent's `ON DELETE SET NULL`, must delete all of those keys, for both the
 //! task's old and new placement. See docs/redis-caching.md and
@@ -42,11 +43,6 @@ pub(crate) fn project(id: Uuid) -> String {
     format!("project:{id}")
 }
 
-/// A project's tasks.
-pub(crate) fn project_tasks(project_id: Uuid) -> String {
-    format!("project:{project_id}:tasks")
-}
-
 pub(crate) fn task(id: Uuid) -> String {
     format!("task:{id}")
 }
@@ -78,7 +74,6 @@ pub(crate) fn owner_saved_views(owner_id: Uuid) -> String {
 pub(crate) struct TaskPlacement {
     pub id: Uuid,
     pub column_id: Option<Uuid>,
-    pub project_id: Option<Uuid>,
     pub assigned_to: Option<Uuid>,
 }
 
@@ -87,7 +82,6 @@ impl From<&Task> for TaskPlacement {
         Self {
             id: task.id,
             column_id: task.column_id,
-            project_id: task.project_id,
             assigned_to: task.assigned_to,
         }
     }
@@ -98,7 +92,6 @@ impl TaskPlacement {
     pub fn keys(&self) -> Vec<String> {
         let mut keys = vec![task(self.id), TASKS_ALL.to_string()];
         keys.extend(self.column_id.map(column_tasks));
-        keys.extend(self.project_id.map(project_tasks));
         keys.extend(self.assigned_to.map(user_tasks));
         keys
     }
@@ -118,4 +111,4 @@ pub(crate) fn task_keys<'a>(
 }
 
 /// Columns of `tasks` selected to build a [`TaskPlacement`].
-pub(crate) const TASK_PLACEMENT_COLUMNS: &str = "id, column_id, project_id, assigned_to";
+pub(crate) const TASK_PLACEMENT_COLUMNS: &str = "id, column_id, assigned_to";

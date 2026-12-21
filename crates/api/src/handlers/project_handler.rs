@@ -9,7 +9,7 @@ use axum::{
 use uuid::Uuid;
 
 use models::project::{CreateProject, Project, UpdateProject, is_valid_prefix};
-use models::task::Task;
+use models::task::ProjectTask;
 use repositories::project_repository::{
     DeleteProjectOutcome, ProjectRepository, UpdateProjectOutcome,
 };
@@ -152,7 +152,7 @@ pub async fn delete_project(
     path = "/projects/{id}/tasks",
     params(("id" = Uuid, Path, description = "Project ID")),
     responses(
-        (status = 200, description = "List project's tasks", body = Vec<Task>),
+        (status = 200, description = "The Project's Tasks, newest first and without Deleted Tasks, each with the names of its Column and Board (`null` when it is in no Column)", body = Vec<ProjectTask>),
         (status = 404, description = "Project not found"),
         (status = 500, description = "Internal server error")
     ),

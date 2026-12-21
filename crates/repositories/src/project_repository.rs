@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use cache::RedisCache;
 use models::project::{CreateProject, Project, UpdateProject};
-use models::task::Task;
+use models::task::ProjectTask;
 
 use crate::cache_keys as keys;
 
@@ -190,35 +190,27 @@ impl ProjectRepository {
         // No live task was in the project, so no cached task changed.
         if let Some(cache) = &self.cache {
             let key = keys::project(id);
-            let tasks_key = keys::project_tasks(id);
-            cache
-                .delete(&[key.as_str(), keys::PROJECTS_ALL, tasks_key.as_str()])
-                .await;
+            cache.delete(&[key.as_str(), keys::PROJECTS_ALL]).await;
         }
 
         Ok(DeleteProjectOutcome::Deleted)
     }
 
-    pub async fn find_tasks(&self, project_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {
-        let key = keys::project_tasks(project_id);
-
-        if let Some(cache) = &self.cache {
-            if let Some(tasks) = cache.get::<Vec<Task>>(&key).await {
-                return Ok(tasks);
-            }
-        }
-
-        let tasks = sqlx::query_as::<_, Task>(
-            "SELECT * FROM tasks WHERE project_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC",
+    /// The Project's Tasks, newest first and without Deleted Tasks, each with
+    /// the names of its Column and Board. Not cached: the names belong to
+    /// other rows, and a rename of a Column or Board would have to find every
+    /// Project with a Task in it to clear the list.
+    pub async fn find_tasks(&self, project_id: Uuid) -> Result<Vec<ProjectTask>, sqlx::Error> {
+        sqlx::query_as::<_, ProjectTask>(
+            "SELECT t.*, c.name AS column_name, b.name AS board_name
+            FROM tasks t
+            LEFT JOIN columns c ON c.id = t.column_id
+            LEFT JOIN boards b ON b.id = c.board_id
+            WHERE t.project_id = $1 AND t.deleted_at IS NULL
+            ORDER BY t.created_at DESC",
         )
         .bind(project_id)
         .fetch_all(&self.pool)
-        .await?;
-
-        if let Some(cache) = &self.cache {
-            cache.set(&key, &tasks).await;
-        }
-
-        Ok(tasks)
+        .await
     }
 }

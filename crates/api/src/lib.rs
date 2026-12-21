@@ -117,6 +117,7 @@ impl utoipa::Modify for SecurityAddon {
         models::board::CreateBoard,
         models::board::UpdateBoard,
         models::task::Task,
+        models::task::ProjectTask,
         models::task::CreateTask,
         models::task::UpdateTask,
         models::saved_view::SavedViewResponse,
