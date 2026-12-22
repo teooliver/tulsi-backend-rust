@@ -197,12 +197,12 @@ impl ProjectRepository {
     }
 
     /// The Project's Tasks, newest first and without Deleted Tasks, each with
-    /// the names of its Column and Board. Not cached: the names belong to
+    /// its Column's name and its Board's id and name. Not cached: the names belong to
     /// other rows, and a rename of a Column or Board would have to find every
     /// Project with a Task in it to clear the list.
     pub async fn find_tasks(&self, project_id: Uuid) -> Result<Vec<ProjectTask>, sqlx::Error> {
         sqlx::query_as::<_, ProjectTask>(
-            "SELECT t.*, c.name AS column_name, b.name AS board_name
+            "SELECT t.*, c.name AS column_name, b.id AS board_id, b.name AS board_name
             FROM tasks t
             LEFT JOIN columns c ON c.id = t.column_id
             LEFT JOIN boards b ON b.id = c.board_id

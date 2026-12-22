@@ -263,7 +263,7 @@ async fn list_project_tasks_returns_assigned_tasks() {
 }
 
 #[tokio::test]
-async fn list_project_tasks_names_each_tasks_column_and_board() {
+async fn list_project_tasks_gives_each_tasks_column_and_board() {
     let server = common::authed_server().await;
     let project_id = common::create_project(&server).await;
     let board: serde_json::Value = server
@@ -295,11 +295,12 @@ async fn list_project_tasks_names_each_tasks_column_and_board() {
     assert_eq!(body[0]["title"], "On a Board");
     assert_eq!(body[0]["column_id"], column["id"]);
     assert_eq!(body[0]["column_name"], "In progress");
+    assert_eq!(body[0]["board_id"], board["id"]);
     assert_eq!(body[0]["board_name"], "Roadmap");
 }
 
 #[tokio::test]
-async fn list_project_tasks_gives_null_names_for_a_task_in_no_column() {
+async fn list_project_tasks_gives_null_column_and_board_for_a_task_in_no_column() {
     let server = common::authed_server().await;
     let project_id = common::create_project(&server).await;
     server
@@ -316,6 +317,7 @@ async fn list_project_tasks_gives_null_names_for_a_task_in_no_column() {
     assert!(body[0]["column_id"].is_null());
     // Present and null, not left out, so clients can rely on the field.
     assert!(body[0].get("column_name").is_some_and(|v| v.is_null()));
+    assert!(body[0].get("board_id").is_some_and(|v| v.is_null()));
     assert!(body[0].get("board_name").is_some_and(|v| v.is_null()));
 }
 

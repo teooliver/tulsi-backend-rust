@@ -27,8 +27,9 @@ pub struct Task {
 }
 
 /// A Task as listed on its Project (`GET /projects/{id}/tasks`): every Task
-/// field, plus the names of the Column it is in and of that Column's Board, so
-/// a client can show where the Task stands without fetching every Board.
+/// field, plus the name of the Column it is in and the id and name of that
+/// Column's Board, so a client can show where the Task stands, and link to its
+/// Board, without fetching every Board.
 #[derive(Debug, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct ProjectTask {
     #[serde(flatten)]
@@ -37,6 +38,8 @@ pub struct ProjectTask {
     /// `null` when the Task is in no Column.
     #[schema(example = "In progress")]
     pub column_name: Option<String>,
+    /// The id of the Column's Board; `null` when the Task is in no Column.
+    pub board_id: Option<Uuid>,
     /// The name of the Column's Board; `null` when the Task is in no Column.
     #[schema(example = "Roadmap")]
     pub board_name: Option<String>,
