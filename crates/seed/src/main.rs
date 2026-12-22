@@ -69,10 +69,13 @@ async fn create_column(pool: &sqlx::PgPool, board_id: Uuid, name: &str, position
     row.0
 }
 
-async fn create_project(pool: &sqlx::PgPool) -> Uuid {
+fn fake_project_name() -> String {
     let adj: String = BsAdj().fake();
     let noun: String = BsNoun().fake();
-    let name = format!("{} {}", adj, noun);
+    format!("{adj} {noun}")
+}
+
+async fn create_project(pool: &sqlx::PgPool, name: &str) -> Uuid {
     let description: String = Sentence(3..6).fake();
 
     // Prefix from the initials ("Robust Synergy" -> RS), with a number added
@@ -101,7 +104,7 @@ async fn create_project(pool: &sqlx::PgPool) -> Uuid {
             "INSERT INTO projects (name, prefix, description) VALUES ($1, $2, $3)
              ON CONFLICT (prefix) DO NOTHING RETURNING id, prefix",
         )
-        .bind(&name)
+        .bind(name)
         .bind(&prefix)
         .bind(&description)
         .fetch_optional(pool)
@@ -117,7 +120,8 @@ async fn create_project(pool: &sqlx::PgPool) -> Uuid {
     row.0
 }
 
-async fn create_task(pool: &sqlx::PgPool, author: Uuid, project_id: Uuid, column_id: Uuid) {
+/// Without a `column_id` the Task is in no Column, so it has no Position either.
+async fn create_task(pool: &sqlx::PgPool, author: Uuid, project_id: Uuid, column_id: Option<Uuid>) {
     let title: String = Sentence(2..5).fake();
     let description: String = Paragraph(1..3).fake();
 
@@ -136,8 +140,10 @@ async fn create_task(pool: &sqlx::PgPool, author: Uuid, project_id: Uuid, column
         INSERT INTO tasks (title, description, author, project_id, column_id, position,
                            reference_prefix, reference_number)
         SELECT $1, $2, $3, $4, $5,
-               (SELECT COALESCE(MAX(position) + 1, 0) FROM tasks
-                WHERE column_id = $5 AND deleted_at IS NULL),
+               CASE WHEN $5::uuid IS NOT NULL THEN
+                   (SELECT COALESCE(MAX(position) + 1, 0) FROM tasks
+                    WHERE column_id = $5 AND deleted_at IS NULL)
+               END,
                counter.prefix, counter.last_number
         FROM counter",
     )
@@ -152,6 +158,11 @@ async fn create_task(pool: &sqlx::PgPool, author: Uuid, project_id: Uuid, column
 
     println!("    Created task: {}", title);
 }
+
+/// A Project with enough Tasks to fill several pages of its Tasks table
+/// (TUL-039). They are in no Column, so they don't flood a Board.
+const PAGED_PROJECT_NAME: &str = "Paging demo";
+const PAGED_PROJECT_TASKS: usize = 120;
 
 const DEFAULT_COLUMNS: &[&str] = &["To Do", "In Progress", "Review", "Done"];
 
@@ -204,13 +215,13 @@ async fn main() {
 
     println!("\nProjects with tasks on Board 1:");
     for _ in 0..4 {
-        let project_id = create_project(&pool).await;
+        let project_id = create_project(&pool, &fake_project_name()).await;
         projects_1.push(project_id);
     }
 
     println!("\nProjects with tasks on Board 2:");
     for _ in 0..2 {
-        let project_id = create_project(&pool).await;
+        let project_id = create_project(&pool, &fake_project_name()).await;
         projects_2.push(project_id);
     }
 
@@ -219,20 +230,29 @@ async fn main() {
     for project_id in &projects_1 {
         for _ in 0..10 {
             let column_id = *columns_1.choose(&mut rng).unwrap();
-            create_task(&pool, author, *project_id, column_id).await;
+            create_task(&pool, author, *project_id, Some(column_id)).await;
         }
     }
     for project_id in &projects_2 {
         for _ in 0..10 {
             let column_id = *columns_2.choose(&mut rng).unwrap();
-            create_task(&pool, author, *project_id, column_id).await;
+            create_task(&pool, author, *project_id, Some(column_id)).await;
         }
+    }
+
+    println!("\nProject with several pages of tasks, on no board:");
+    let paged_project = create_project(&pool, PAGED_PROJECT_NAME).await;
+    for _ in 0..PAGED_PROJECT_TASKS {
+        create_task(&pool, author, paged_project, None).await;
     }
 
     println!("\nSeeding complete!");
     println!("  Boards:   2");
     println!("  Columns:  8 (4 per board)");
-    println!("  Projects: 6 (4 + 2)");
-    println!("  Tasks:    60 (10 per project)");
+    println!("  Projects: 7 (4 + 2 + \"{PAGED_PROJECT_NAME}\")");
+    println!(
+        "  Tasks:    {} (10 per project, {PAGED_PROJECT_TASKS} in \"{PAGED_PROJECT_NAME}\")",
+        60 + PAGED_PROJECT_TASKS
+    );
     println!("\nLog in with: {SEED_EMAIL} / {SEED_PASSWORD}");
 }
