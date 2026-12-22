@@ -155,7 +155,7 @@ clear:
 | `repositories` | All SQL; one `*_repository.rs` per resource (deps: `models`, `cache`) |
 | `api` | Axum handlers, routes, `build_app()`, OpenAPI doc; hosts integration tests |
 | `server` | Thin binary: config, migrations, Redis wiring, serves `api::build_app()` |
-| `seed` | Standalone DB seeding binary (`cargo run -p seed`) |
+| `seed` | Standalone DB seeding binary (`make seed-local` or `make seed-neon`) |
 
 ## Useful files
 

@@ -2,7 +2,7 @@ use crate::update_field::{UpdateField, reject_null};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 #[derive(Debug, Serialize, Deserialize, FromRow, ToSchema)]
@@ -43,6 +43,30 @@ pub struct ProjectTask {
     /// The name of the Column's Board; `null` when the Task is in no Column.
     #[schema(example = "Roadmap")]
     pub board_name: Option<String>,
+}
+
+/// One page of a Project's Tasks (`GET /projects/{id}/tasks`).
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct ProjectTaskPage {
+    /// The Tasks on this page, newest first; empty when `offset` is past the
+    /// end.
+    pub tasks: Vec<ProjectTask>,
+    /// How many Tasks the Project has across all pages, without Deleted Tasks.
+    #[schema(example = 120)]
+    pub total: i64,
+}
+
+/// Which page of a Project's Tasks to return.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ProjectTasksQueryParams {
+    /// How many Tasks to return at most. Defaults to 20; more than 100 counts
+    /// as 100.
+    #[param(minimum = 1)]
+    pub limit: Option<i64>,
+    /// How many Tasks to skip. Defaults to 0.
+    #[param(minimum = 0)]
+    pub offset: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

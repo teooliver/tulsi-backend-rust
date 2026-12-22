@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use cache::RedisCache;
 use models::project::{CreateProject, Project, UpdateProject};
-use models::task::ProjectTask;
+use models::task::{ProjectTask, ProjectTaskPage};
 
 use crate::cache_keys as keys;
 
@@ -196,21 +196,42 @@ impl ProjectRepository {
         Ok(DeleteProjectOutcome::Deleted)
     }
 
-    /// The Project's Tasks, newest first and without Deleted Tasks, each with
-    /// its Column's name and its Board's id and name. Not cached: the names belong to
+    /// One page of the Project's Tasks, newest first and without Deleted Tasks,
+    /// each with its Column's name and its Board's id and name, plus how many
+    /// Tasks the Project has in all. Tasks created at the same moment are
+    /// ordered by id, so paging never repeats or misses one. Not cached: the names belong to
     /// other rows, and a rename of a Column or Board would have to find every
     /// Project with a Task in it to clear the list.
-    pub async fn find_tasks(&self, project_id: Uuid) -> Result<Vec<ProjectTask>, sqlx::Error> {
-        sqlx::query_as::<_, ProjectTask>(
+    pub async fn find_tasks(
+        &self,
+        project_id: Uuid,
+        limit: i64,
+        offset: i64,
+    ) -> Result<ProjectTaskPage, sqlx::Error> {
+        // Counted on its own: a window count would be lost with the rows when
+        // `offset` is past the end.
+        let (total,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM tasks WHERE project_id = $1 AND deleted_at IS NULL",
+        )
+        .bind(project_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        let tasks = sqlx::query_as::<_, ProjectTask>(
             "SELECT t.*, c.name AS column_name, b.id AS board_id, b.name AS board_name
             FROM tasks t
             LEFT JOIN columns c ON c.id = t.column_id
             LEFT JOIN boards b ON b.id = c.board_id
             WHERE t.project_id = $1 AND t.deleted_at IS NULL
-            ORDER BY t.created_at DESC",
+            ORDER BY t.created_at DESC, t.id DESC
+            LIMIT $2 OFFSET $3",
         )
         .bind(project_id)
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&self.pool)
-        .await
+        .await?;
+
+        Ok(ProjectTaskPage { tasks, total })
     }
 }

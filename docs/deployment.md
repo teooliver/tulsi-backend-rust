@@ -121,7 +121,7 @@ to `verify-full` and without `channel_binding`. The Makefile wraps it:
 ```sh
 neon checkout dev   # once; refreshes .env.local
 make run-neon       # server against Neon
-make seed-neon      # fake data into the Neon branch
+make seed-neon      # fake data into the Neon dev branch
 ```
 
 Without `DATABASE_URL` the server still uses the local docker compose `db`.
