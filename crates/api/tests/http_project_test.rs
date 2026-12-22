@@ -217,8 +217,8 @@ async fn list_project_tasks_returns_empty_for_new_project() {
     let response = server.get(&format!("/projects/{project_id}/tasks")).await;
 
     response.assert_status_ok();
-    let body: Vec<serde_json::Value> = response.json();
-    assert!(body.is_empty());
+    let body: serde_json::Value = response.json();
+    assert_eq!(body, json!({"tasks": [], "total": 0}));
 }
 
 #[tokio::test]
@@ -257,9 +257,11 @@ async fn list_project_tasks_returns_assigned_tasks() {
     let response = server.get(&format!("/projects/{project_id}/tasks")).await;
 
     response.assert_status_ok();
-    let body: Vec<serde_json::Value> = response.json();
-    assert_eq!(body.len(), 1);
-    assert_eq!(body[0]["title"], "Task in project");
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["total"], 1);
+    let tasks = body["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["title"], "Task in project");
 }
 
 #[tokio::test]
@@ -290,13 +292,15 @@ async fn list_project_tasks_gives_each_tasks_column_and_board() {
     let response = server.get(&format!("/projects/{project_id}/tasks")).await;
 
     response.assert_status_ok();
-    let body: Vec<serde_json::Value> = response.json();
-    assert_eq!(body.len(), 1);
-    assert_eq!(body[0]["title"], "On a Board");
-    assert_eq!(body[0]["column_id"], column["id"]);
-    assert_eq!(body[0]["column_name"], "In progress");
-    assert_eq!(body[0]["board_id"], board["id"]);
-    assert_eq!(body[0]["board_name"], "Roadmap");
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["total"], 1);
+    let tasks = body["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["title"], "On a Board");
+    assert_eq!(tasks[0]["column_id"], column["id"]);
+    assert_eq!(tasks[0]["column_name"], "In progress");
+    assert_eq!(tasks[0]["board_id"], board["id"]);
+    assert_eq!(tasks[0]["board_name"], "Roadmap");
 }
 
 #[tokio::test]
@@ -312,13 +316,115 @@ async fn list_project_tasks_gives_null_column_and_board_for_a_task_in_no_column(
     let response = server.get(&format!("/projects/{project_id}/tasks")).await;
 
     response.assert_status_ok();
-    let body: Vec<serde_json::Value> = response.json();
-    assert_eq!(body.len(), 1);
-    assert!(body[0]["column_id"].is_null());
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["total"], 1);
+    let tasks = body["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert!(tasks[0]["column_id"].is_null());
     // Present and null, not left out, so clients can rely on the field.
-    assert!(body[0].get("column_name").is_some_and(|v| v.is_null()));
-    assert!(body[0].get("board_id").is_some_and(|v| v.is_null()));
-    assert!(body[0].get("board_name").is_some_and(|v| v.is_null()));
+    assert!(tasks[0].get("column_name").is_some_and(|v| v.is_null()));
+    assert!(tasks[0].get("board_id").is_some_and(|v| v.is_null()));
+    assert!(tasks[0].get("board_name").is_some_and(|v| v.is_null()));
+}
+
+// ── Paging through a Project's Tasks ─────────────────────────────────────────
+
+/// Inserts `count` Tasks into the Project, all created at the same moment, so
+/// only the tie-break decides their order.
+async fn insert_simultaneous_tasks(pool: &sqlx::PgPool, project_id: Uuid, count: i32) {
+    sqlx::query(
+        "INSERT INTO tasks
+            (title, description, project_id, reference_prefix, reference_number, created_at)
+        SELECT 'Task ' || n, '', p.id, p.prefix, n, '2026-01-01T00:00:00Z'
+        FROM projects p, generate_series(1, $2) AS n
+        WHERE p.id = $1",
+    )
+    .bind(project_id)
+    .bind(count)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A server and a Project with `count` Tasks.
+async fn project_with_tasks(count: i32) -> (TestServer, Uuid) {
+    let pool = common::setup_test_db().await;
+    let mut server = TestServer::new(common::test_app(pool.clone(), true));
+    server.add_header(
+        axum::http::header::AUTHORIZATION,
+        format!("Bearer {}", common::mint_token(Uuid::new_v4())),
+    );
+    let project_id = common::make_project(&pool).await;
+    insert_simultaneous_tasks(&pool, project_id, count).await;
+    (server, project_id)
+}
+
+async fn task_page(server: &TestServer, project_id: Uuid, query: &str) -> (Vec<String>, i64) {
+    let response = server
+        .get(&format!("/projects/{project_id}/tasks{query}"))
+        .await;
+    response.assert_status_ok();
+    let body: serde_json::Value = response.json();
+    let ids = body["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| task["id"].as_str().unwrap().to_string())
+        .collect();
+    (ids, body["total"].as_i64().unwrap())
+}
+
+#[tokio::test]
+async fn list_project_tasks_defaults_to_the_first_20_and_caps_limit_at_100() {
+    let (server, project_id) = project_with_tasks(120).await;
+
+    let (default_page, total) = task_page(&server, project_id, "").await;
+    assert_eq!((default_page.len(), total), (20, 120));
+
+    let (explicit_page, _) = task_page(&server, project_id, "?limit=20&offset=0").await;
+    assert_eq!(default_page, explicit_page);
+
+    let (capped_page, total) = task_page(&server, project_id, "?limit=1000").await;
+    assert_eq!((capped_page.len(), total), (100, 120));
+}
+
+#[tokio::test]
+async fn paging_through_project_tasks_misses_and_repeats_none() {
+    let (server, project_id) = project_with_tasks(25).await;
+    let (all, _) = task_page(&server, project_id, "?limit=100").await;
+
+    let mut paged = Vec::new();
+    for offset in [0, 10, 20] {
+        let (page, total) =
+            task_page(&server, project_id, &format!("?limit=10&offset={offset}")).await;
+        assert_eq!(total, 25);
+        paged.extend(page);
+    }
+
+    assert_eq!(paged, all);
+    let distinct: std::collections::HashSet<_> = paged.iter().collect();
+    assert_eq!(distinct.len(), 25);
+}
+
+#[tokio::test]
+async fn list_project_tasks_past_the_end_is_empty_with_the_total() {
+    let (server, project_id) = project_with_tasks(3).await;
+
+    let (page, total) = task_page(&server, project_id, "?offset=50").await;
+
+    assert_eq!((page.len(), total), (0, 3));
+}
+
+#[tokio::test]
+async fn list_project_tasks_rejects_invalid_paging() {
+    let (server, project_id) = project_with_tasks(1).await;
+
+    for query in ["limit=0", "limit=-1", "offset=-1", "limit=ten", "offset=x"] {
+        let response = server
+            .get(&format!("/projects/{project_id}/tasks?{query}"))
+            .await;
+        assert_eq!(response.status_code(), StatusCode::BAD_REQUEST, "{query}");
+    }
 }
 
 // ── Prefixes ─────────────────────────────────────────────────────────────────

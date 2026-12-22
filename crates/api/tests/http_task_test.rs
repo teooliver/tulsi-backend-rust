@@ -362,7 +362,6 @@ async fn deleted_task_disappears_from_every_list() {
 
     for path in [
         format!("/boards/{board_id}/columns/{column_id}/tasks"),
-        format!("/projects/{project_id}/tasks"),
         format!("/users/{me}/tasks"),
         format!("/saved-views/{view_id}/tasks"),
     ] {
@@ -371,6 +370,11 @@ async fn deleted_task_disappears_from_every_list() {
         let tasks: Vec<serde_json::Value> = response.json();
         assert!(tasks.is_empty(), "{path} still lists the deleted task");
     }
+
+    let response = server.get(&format!("/projects/{project_id}/tasks")).await;
+    response.assert_status_ok();
+    let page: serde_json::Value = response.json();
+    assert_eq!(page, json!({"tasks": [], "total": 0}));
 }
 
 #[tokio::test]

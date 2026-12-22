@@ -40,6 +40,11 @@ async fn get(server: &TestServer, path: &str) -> Value {
     response.json()
 }
 
+/// The first page of a Project's Tasks, without the total.
+async fn project_tasks(server: &TestServer, project: &str) -> Value {
+    get(server, &format!("/projects/{project}/tasks")).await["tasks"].take()
+}
+
 fn ids(list: &Value) -> Vec<&str> {
     list.as_array()
         .unwrap()
@@ -90,8 +95,8 @@ impl Fixture {
         get(server, "/tasks").await;
         get(server, &self.column_tasks(&self.column_a)).await;
         get(server, &self.column_tasks(&self.column_b)).await;
-        get(server, &format!("/projects/{}/tasks", self.project_a)).await;
-        get(server, &format!("/projects/{}/tasks", self.project_b)).await;
+        project_tasks(server, &self.project_a).await;
+        project_tasks(server, &self.project_b).await;
         get(server, &format!("/users/{}/tasks", self.user_a)).await;
         get(server, &format!("/users/{}/tasks", self.user_b)).await;
     }
@@ -125,8 +130,8 @@ async fn created_task_appears_in_every_cached_list() {
         ids(&get(&server, &f.column_tasks(&f.column_a)).await),
         [task.as_str()]
     );
-    let project_tasks = get(&server, &format!("/projects/{}/tasks", f.project_a)).await;
-    assert_eq!(ids(&project_tasks), [task.as_str()]);
+    let listed = project_tasks(&server, &f.project_a).await;
+    assert_eq!(ids(&listed), [task.as_str()]);
     let user_tasks = get(&server, &format!("/users/{}/tasks", f.user_a)).await;
     assert_eq!(ids(&user_tasks), [task.as_str()]);
 }
@@ -158,10 +163,6 @@ async fn updated_task_leaves_old_lists_and_joins_new_ones() {
     for (old, new) in [
         (f.column_tasks(&f.column_a), f.column_tasks(&f.column_b)),
         (
-            format!("/projects/{}/tasks", f.project_a),
-            format!("/projects/{}/tasks", f.project_b),
-        ),
-        (
             format!("/users/{}/tasks", f.user_a),
             format!("/users/{}/tasks", f.user_b),
         ),
@@ -171,6 +172,10 @@ async fn updated_task_leaves_old_lists_and_joins_new_ones() {
         assert_eq!(ids(&new_list), [task.as_str()], "{new} is stale");
         assert_eq!(new_list[0]["title"], "Renamed", "{new} is stale");
     }
+    assert!(ids(&project_tasks(&server, &f.project_a).await).is_empty());
+    let listed = project_tasks(&server, &f.project_b).await;
+    assert_eq!(ids(&listed), [task.as_str()]);
+    assert_eq!(listed[0]["title"], "Renamed");
 }
 
 #[tokio::test]
@@ -193,8 +198,8 @@ async fn moved_task_updates_column_and_other_lists() {
         [task.as_str()]
     );
     // Lists keyed by something else still embed the task's column_id.
-    let project_tasks = get(&server, &format!("/projects/{}/tasks", f.project_a)).await;
-    assert_eq!(project_tasks[0]["column_id"], f.column_b.as_str());
+    let listed = project_tasks(&server, &f.project_a).await;
+    assert_eq!(listed[0]["column_id"], f.column_b.as_str());
     let user_tasks = get(&server, &format!("/users/{}/tasks", f.user_a)).await;
     assert_eq!(user_tasks[0]["column_id"], f.column_b.as_str());
     assert_eq!(
@@ -208,8 +213,7 @@ async fn renaming_a_column_or_board_shows_in_project_tasks() {
     let server = setup().await;
     let f = fixture(&server).await;
     f.create_task(&server).await;
-    let project_tasks = format!("/projects/{}/tasks", f.project_a);
-    let listed = get(&server, &project_tasks).await;
+    let listed = project_tasks(&server, &f.project_a).await;
     assert_eq!(listed[0]["column_name"], "A");
     assert_eq!(listed[0]["board_name"], "Board");
 
@@ -224,7 +228,7 @@ async fn renaming_a_column_or_board_shows_in_project_tasks() {
         .await
         .assert_status_ok();
 
-    let listed = get(&server, &project_tasks).await;
+    let listed = project_tasks(&server, &f.project_a).await;
     assert_eq!(listed[0]["column_name"], "Doing");
     assert_eq!(listed[0]["board_name"], "Roadmap");
 }
@@ -234,8 +238,10 @@ async fn moved_task_shows_its_new_column_name_in_project_tasks() {
     let server = setup().await;
     let f = fixture(&server).await;
     let task = f.create_task(&server).await;
-    let project_tasks = format!("/projects/{}/tasks", f.project_a);
-    assert_eq!(get(&server, &project_tasks).await[0]["column_name"], "A");
+    assert_eq!(
+        project_tasks(&server, &f.project_a).await[0]["column_name"],
+        "A"
+    );
 
     server
         .put(&format!("/tasks/{task}/move"))
@@ -243,7 +249,10 @@ async fn moved_task_shows_its_new_column_name_in_project_tasks() {
         .await
         .assert_status_ok();
 
-    assert_eq!(get(&server, &project_tasks).await[0]["column_name"], "B");
+    assert_eq!(
+        project_tasks(&server, &f.project_a).await[0]["column_name"],
+        "B"
+    );
 }
 
 #[tokio::test]
@@ -288,7 +297,7 @@ async fn deleted_task_disappears_from_cached_lists() {
         .assert_status(StatusCode::NOT_FOUND);
     assert!(ids(&get(&server, "/tasks").await).is_empty());
     assert!(ids(&get(&server, &f.column_tasks(&f.column_a)).await).is_empty());
-    assert!(ids(&get(&server, &format!("/projects/{}/tasks", f.project_a)).await).is_empty());
+    assert!(ids(&project_tasks(&server, &f.project_a).await).is_empty());
     assert!(ids(&get(&server, &format!("/users/{}/tasks", f.user_a)).await).is_empty());
 }
 
@@ -308,8 +317,8 @@ async fn deleting_a_column_clears_it_from_cached_tasks() {
 
     assert!(get(&server, &format!("/tasks/{task}")).await["column_id"].is_null());
     assert!(get(&server, "/tasks").await[0]["column_id"].is_null());
-    let project_tasks = get(&server, &format!("/projects/{}/tasks", f.project_a)).await;
-    assert!(project_tasks[0]["column_id"].is_null());
+    let listed = project_tasks(&server, &f.project_a).await;
+    assert!(listed[0]["column_id"].is_null());
     let columns = get(&server, &format!("/boards/{}/columns", f.board)).await;
     assert_eq!(ids(&columns), [f.column_b.as_str()]);
 }

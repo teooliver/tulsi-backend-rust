@@ -208,8 +208,9 @@ async fn test_find_tasks() {
             .unwrap();
     }
 
-    let tasks = project_repo.find_tasks(project.id).await.unwrap();
-    assert_eq!(tasks.len(), 2);
+    let page = project_repo.find_tasks(project.id, 50, 0).await.unwrap();
+    assert_eq!(page.tasks.len(), 2);
+    assert_eq!(page.total, 2);
 }
 
 fn new_task(title: &str, project_id: Uuid) -> CreateTask {

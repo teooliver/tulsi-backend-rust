@@ -253,12 +253,12 @@ async fn task_with_full_associations() {
     assert_eq!(user_tasks.len(), 1);
     assert_eq!(user_tasks[0]["id"], task_id);
 
-    let project_tasks: Vec<serde_json::Value> = server
+    let project_tasks: serde_json::Value = server
         .get(&format!("/projects/{project_id}/tasks"))
         .await
         .json();
-    assert_eq!(project_tasks.len(), 1);
-    assert_eq!(project_tasks[0]["id"], task_id);
+    assert_eq!(project_tasks["total"], 1);
+    assert_eq!(project_tasks["tasks"][0]["id"], task_id);
 
     let column_tasks: Vec<serde_json::Value> = server
         .get(&format!("/boards/{board_id}/columns/{column_id}/tasks"))

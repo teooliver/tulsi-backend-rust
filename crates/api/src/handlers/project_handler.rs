@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
 };
 use uuid::Uuid;
 
 use models::project::{CreateProject, Project, UpdateProject, is_valid_prefix};
-use models::task::ProjectTask;
+use models::task::{ProjectTaskPage, ProjectTasksQueryParams};
 use repositories::project_repository::{
     DeleteProjectOutcome, ProjectRepository, UpdateProjectOutcome,
 };
@@ -150,9 +150,13 @@ pub async fn delete_project(
 #[utoipa::path(
     get,
     path = "/projects/{id}/tasks",
-    params(("id" = Uuid, Path, description = "Project ID")),
+    params(
+        ("id" = Uuid, Path, description = "Project ID"),
+        ProjectTasksQueryParams,
+    ),
     responses(
-        (status = 200, description = "The Project's Tasks, newest first and without Deleted Tasks, each with its Column's name and its Board's id and name (`null` when it is in no Column)", body = Vec<ProjectTask>),
+        (status = 200, description = "One page of the Project's Tasks and how many it has in all, newest first and without Deleted Tasks, each with its Column's name and its Board's id and name (`null` when it is in no Column)", body = ProjectTaskPage),
+        (status = 400, description = "`limit` is below 1, `offset` is negative, or either is not a number"),
         (status = 404, description = "Project not found"),
         (status = 500, description = "Internal server error")
     ),
@@ -161,12 +165,19 @@ pub async fn delete_project(
 pub async fn list_project_tasks(
     State(repo): State<Arc<ProjectRepository>>,
     Path(id): Path<Uuid>,
+    Query(params): Query<ProjectTasksQueryParams>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let limit = params.limit.unwrap_or(20).min(100);
+    let offset = params.offset.unwrap_or(0);
+    if limit < 1 || offset < 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
     match repo.find_by_id(id).await {
         Ok(Some(_)) => repo
-            .find_tasks(id)
+            .find_tasks(id, limit, offset)
             .await
-            .map(|tasks| Json(tasks))
+            .map(|page| Json(page))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),
         Ok(None) => Err(StatusCode::NOT_FOUND),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),

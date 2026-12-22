@@ -28,11 +28,12 @@ async fn full_user_journey() {
     }
 
     // Verify all 5 tasks are linked to the project
-    let project_tasks: Vec<serde_json::Value> = server
+    let project_tasks: serde_json::Value = server
         .get(&format!("/projects/{project_id}/tasks"))
         .await
         .json();
-    assert_eq!(project_tasks.len(), 5);
+    assert_eq!(project_tasks["tasks"].as_array().unwrap().len(), 5);
+    assert_eq!(project_tasks["total"], 5);
 
     // 3. Create a label and attach it to the first 3 tasks
     let label: serde_json::Value = server
