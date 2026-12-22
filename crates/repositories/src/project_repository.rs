@@ -26,6 +26,16 @@ pub enum DeleteProjectOutcome {
     HasTasks,
 }
 
+/// An `ILIKE` pattern for text containing `search`. `%`, `_` and `\` in it are
+/// escaped, so they match themselves.
+fn contains_pattern(search: &str) -> String {
+    let escaped = search
+        .replace('\\', r"\\")
+        .replace('%', r"\%")
+        .replace('_', r"\_");
+    format!("%{escaped}%")
+}
+
 pub struct ProjectRepository {
     pool: PgPool,
     cache: Option<RedisCache>,
@@ -198,22 +208,29 @@ impl ProjectRepository {
 
     /// One page of the Project's Tasks, newest first and without Deleted Tasks,
     /// each with its Column's name and its Board's id and name, plus how many
-    /// Tasks the Project has in all. Tasks created at the same moment are
+    /// Tasks there are in all. With `search`, only Tasks whose title or Task
+    /// Reference contains it, ignoring case, are returned and counted. Tasks created at the same moment are
     /// ordered by id, so paging never repeats or misses one. Not cached: the names belong to
     /// other rows, and a rename of a Column or Board would have to find every
     /// Project with a Task in it to clear the list.
     pub async fn find_tasks(
         &self,
         project_id: Uuid,
+        search: Option<&str>,
         limit: i64,
         offset: i64,
     ) -> Result<ProjectTaskPage, sqlx::Error> {
+        let pattern = search.map(contains_pattern);
+
         // Counted on its own: a window count would be lost with the rows when
         // `offset` is past the end.
         let (total,): (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM tasks WHERE project_id = $1 AND deleted_at IS NULL",
+            "SELECT COUNT(*) FROM tasks
+            WHERE project_id = $1 AND deleted_at IS NULL
+                AND ($2::text IS NULL OR title ILIKE $2 OR reference ILIKE $2)",
         )
         .bind(project_id)
+        .bind(&pattern)
         .fetch_one(&self.pool)
         .await?;
 
@@ -223,10 +240,12 @@ impl ProjectRepository {
             LEFT JOIN columns c ON c.id = t.column_id
             LEFT JOIN boards b ON b.id = c.board_id
             WHERE t.project_id = $1 AND t.deleted_at IS NULL
+                AND ($2::text IS NULL OR t.title ILIKE $2 OR t.reference ILIKE $2)
             ORDER BY t.created_at DESC, t.id DESC
-            LIMIT $2 OFFSET $3",
+            LIMIT $3 OFFSET $4",
         )
         .bind(project_id)
+        .bind(&pattern)
         .bind(limit)
         .bind(offset)
         .fetch_all(&self.pool)

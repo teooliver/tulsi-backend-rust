@@ -155,7 +155,7 @@ pub async fn delete_project(
         ProjectTasksQueryParams,
     ),
     responses(
-        (status = 200, description = "One page of the Project's Tasks and how many it has in all, newest first and without Deleted Tasks, each with its Column's name and its Board's id and name (`null` when it is in no Column)", body = ProjectTaskPage),
+        (status = 200, description = "One page of the Project's Tasks, or of those matching `q`, and how many there are in all, newest first and without Deleted Tasks, each with its Column's name and its Board's id and name (`null` when it is in no Column)", body = ProjectTaskPage),
         (status = 400, description = "`limit` is below 1, `offset` is negative, or either is not a number"),
         (status = 404, description = "Project not found"),
         (status = 500, description = "Internal server error")
@@ -173,9 +173,11 @@ pub async fn list_project_tasks(
         return Err(StatusCode::BAD_REQUEST);
     }
 
+    let search = params.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+
     match repo.find_by_id(id).await {
         Ok(Some(_)) => repo
-            .find_tasks(id, limit, offset)
+            .find_tasks(id, search, limit, offset)
             .await
             .map(|page| Json(page))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),

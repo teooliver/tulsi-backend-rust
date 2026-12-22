@@ -427,6 +427,137 @@ async fn list_project_tasks_rejects_invalid_paging() {
     }
 }
 
+// ── Searching a Project's Tasks ──────────────────────────────────────────────
+
+/// A server and a Project (prefix `FIND`) with a Task per title, plus another
+/// Project whose Tasks have the same titles.
+async fn project_with_titles(titles: &[&str]) -> (TestServer, String) {
+    let server = common::authed_server().await;
+    let mut project_ids = Vec::new();
+    for prefix in ["FIND", "OTHER"] {
+        let project: serde_json::Value = server
+            .post("/projects")
+            .json(&json!({"prefix": prefix, "name": prefix}))
+            .await
+            .json();
+        let project_id = project["id"].as_str().unwrap().to_string();
+        for title in titles {
+            server
+                .post("/tasks")
+                .json(&json!({"title": title, "project_id": project_id}))
+                .await
+                .assert_status(StatusCode::CREATED);
+        }
+        project_ids.push(project_id);
+    }
+    (server, project_ids.remove(0))
+}
+
+/// The titles found by `q`, newest first, and the total.
+async fn search(
+    server: &TestServer,
+    project_id: &str,
+    q: &str,
+    paging: &[(&str, &str)],
+) -> (Vec<String>, i64) {
+    let mut request = server
+        .get(&format!("/projects/{project_id}/tasks"))
+        .add_query_param("q", q);
+    for (name, value) in paging {
+        request = request.add_query_param(name, value);
+    }
+    let response = request.await;
+    response.assert_status_ok();
+    let body: serde_json::Value = response.json();
+    let titles = body["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| task["title"].as_str().unwrap().to_string())
+        .collect();
+    (titles, body["total"].as_i64().unwrap())
+}
+
+fn found(titles: &[&str]) -> (Vec<String>, i64) {
+    (
+        titles.iter().map(|title| title.to_string()).collect(),
+        titles.len() as i64,
+    )
+}
+
+#[tokio::test]
+async fn search_matches_titles_ignoring_case_and_surrounding_spaces() {
+    let (server, id) = project_with_titles(&["Fix Login page", "Write docs", "login again"]).await;
+
+    for q in ["login", "LOGIN", "  login  "] {
+        assert_eq!(
+            search(&server, &id, q, &[]).await,
+            found(&["login again", "Fix Login page"]),
+            "{q:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn search_matches_task_references() {
+    let (server, id) = project_with_titles(&["One", "Two", "Three"]).await;
+
+    assert_eq!(search(&server, &id, "find-2", &[]).await, found(&["Two"]));
+    assert_eq!(search(&server, &id, "OTHER-2", &[]).await, found(&[]));
+}
+
+#[tokio::test]
+async fn blank_search_returns_every_task() {
+    let (server, id) = project_with_titles(&["One", "Two"]).await;
+
+    for q in ["", "   "] {
+        assert_eq!(
+            search(&server, &id, q, &[]).await,
+            found(&["Two", "One"]),
+            "{q:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn search_without_matches_is_empty() {
+    let (server, id) = project_with_titles(&["One"]).await;
+
+    assert_eq!(search(&server, &id, "nothing", &[]).await, found(&[]));
+}
+
+#[tokio::test]
+async fn search_takes_wildcards_literally() {
+    let (server, id) = project_with_titles(&["100% done", "snake_case", r"back\slash", "x"]).await;
+
+    assert_eq!(search(&server, &id, "%", &[]).await, found(&["100% done"]));
+    assert_eq!(search(&server, &id, "_", &[]).await, found(&["snake_case"]));
+    assert_eq!(
+        search(&server, &id, r"\", &[]).await,
+        found(&[r"back\slash"])
+    );
+}
+
+#[tokio::test]
+async fn search_pages_through_matches_and_leaves_out_deleted_tasks() {
+    let (server, id) = project_with_titles(&["bug 1", "other", "bug 2", "bug 3", "bug gone"]).await;
+    let gone: serde_json::Value = server.get("/tasks/by-reference/FIND-5").await.json();
+    server
+        .delete(&format!("/tasks/{}", gone["id"].as_str().unwrap()))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    let page = |titles: &[&str]| (found(titles).0, 3);
+    assert_eq!(
+        search(&server, &id, "bug", &[("limit", "2")]).await,
+        page(&["bug 3", "bug 2"])
+    );
+    assert_eq!(
+        search(&server, &id, "bug", &[("limit", "2"), ("offset", "2")]).await,
+        page(&["bug 1"])
+    );
+}
+
 // ── Prefixes ─────────────────────────────────────────────────────────────────
 
 #[tokio::test]
