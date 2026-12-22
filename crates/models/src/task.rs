@@ -51,12 +51,13 @@ pub struct ProjectTaskPage {
     /// The Tasks on this page, newest first; empty when `offset` is past the
     /// end.
     pub tasks: Vec<ProjectTask>,
-    /// How many Tasks the Project has across all pages, without Deleted Tasks.
+    /// How many Tasks there are across all pages, without Deleted Tasks: all of
+    /// the Project's, or only the matching ones when searching with `q`.
     #[schema(example = 120)]
     pub total: i64,
 }
 
-/// Which page of a Project's Tasks to return.
+/// Which of a Project's Tasks to return.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ProjectTasksQueryParams {
@@ -67,6 +68,10 @@ pub struct ProjectTasksQueryParams {
     /// How many Tasks to skip. Defaults to 0.
     #[param(minimum = 0)]
     pub offset: Option<i64>,
+    /// Only Tasks whose title or Task Reference contains this text, ignoring
+    /// case and surrounding spaces. Blank is the same as leaving it out.
+    #[param(example = "WEB-42")]
+    pub q: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

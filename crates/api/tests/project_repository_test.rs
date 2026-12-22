@@ -208,7 +208,10 @@ async fn test_find_tasks() {
             .unwrap();
     }
 
-    let page = project_repo.find_tasks(project.id, 50, 0).await.unwrap();
+    let page = project_repo
+        .find_tasks(project.id, None, 50, 0)
+        .await
+        .unwrap();
     assert_eq!(page.tasks.len(), 2);
     assert_eq!(page.total, 2);
 }

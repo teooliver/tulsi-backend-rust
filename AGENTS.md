@@ -107,7 +107,7 @@ Protected (require `Authorization: Bearer <jwt>`):
 | GET / GET / PUT / DELETE | `/users`, `/users/{id}` | List / read / update / delete users (no create — users are created only via `POST /auth/register`) |
 | GET | `/users/{id}/tasks` | List tasks assigned to a user |
 | GET / POST / GET / PUT / DELETE | `/projects`, `/projects/{id}` | Project CRUD |
-| GET | `/projects/{id}/tasks` | One page of a project's tasks, newest first, as `{ tasks, total }` (`?limit=` default 20, capped at 100; `?offset=` default 0; `400` when negative or `limit=0`), each with `column_name`, `board_id` and `board_name` (`null` when in no Column); not cached |
+| GET | `/projects/{id}/tasks` | One page of a project's tasks, newest first, as `{ tasks, total }` (`?limit=` default 20, capped at 100; `?offset=` default 0; `?q=` keeps only tasks whose title or Task Reference contains it, ignoring case; `400` when negative or `limit=0`), each with `column_name`, `board_id` and `board_name` (`null` when in no Column); not cached |
 | GET / POST / GET / PUT / DELETE | `/boards`, `/boards/{id}` | Board CRUD |
 | GET / POST / GET / PUT / DELETE | `/tasks`, `/tasks/{id}` | Task CRUD |
 | GET | `/tasks/by-reference/{reference}` | Read a task by its Task Reference (`WEB-42`, case-insensitive; not cached) |
