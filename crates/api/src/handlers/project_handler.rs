@@ -152,7 +152,7 @@ pub async fn delete_project(
     path = "/projects/{id}/tasks",
     params(("id" = Uuid, Path, description = "Project ID")),
     responses(
-        (status = 200, description = "The Project's Tasks, newest first and without Deleted Tasks, each with the names of its Column and Board (`null` when it is in no Column)", body = Vec<ProjectTask>),
+        (status = 200, description = "The Project's Tasks, newest first and without Deleted Tasks, each with its Column's name and its Board's id and name (`null` when it is in no Column)", body = Vec<ProjectTask>),
         (status = 404, description = "Project not found"),
         (status = 500, description = "Internal server error")
     ),

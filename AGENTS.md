@@ -107,7 +107,7 @@ Protected (require `Authorization: Bearer <jwt>`):
 | GET / GET / PUT / DELETE | `/users`, `/users/{id}` | List / read / update / delete users (no create — users are created only via `POST /auth/register`) |
 | GET | `/users/{id}/tasks` | List tasks assigned to a user |
 | GET / POST / GET / PUT / DELETE | `/projects`, `/projects/{id}` | Project CRUD |
-| GET | `/projects/{id}/tasks` | List a project's tasks, each with `column_name` and `board_name` (`null` when in no Column); not cached |
+| GET | `/projects/{id}/tasks` | List a project's tasks, each with `column_name`, `board_id` and `board_name` (`null` when in no Column); not cached |
 | GET / POST / GET / PUT / DELETE | `/boards`, `/boards/{id}` | Board CRUD |
 | GET / POST / GET / PUT / DELETE | `/tasks`, `/tasks/{id}` | Task CRUD |
 | GET | `/tasks/by-reference/{reference}` | Read a task by its Task Reference (`WEB-42`, case-insensitive; not cached) |
