@@ -52,7 +52,7 @@ pub struct ProjectTaskPage {
     /// end.
     pub tasks: Vec<ProjectTask>,
     /// How many Tasks there are across all pages, without Deleted Tasks: all of
-    /// the Project's, or only the matching ones when searching with `q`.
+    /// the Project's, or only those matching `q`, `board_id` and `column_id`.
     #[schema(example = 120)]
     pub total: i64,
 }
@@ -72,6 +72,22 @@ pub struct ProjectTasksQueryParams {
     /// case and surrounding spaces. Blank is the same as leaving it out.
     #[param(example = "WEB-42")]
     pub q: Option<String>,
+    /// Only Tasks in any Column of this Board. Combines with the other
+    /// parameters: a Task must match all that are given.
+    pub board_id: Option<Uuid>,
+    /// Only Tasks in this Column. With `board_id` too, a Column that isn't on
+    /// that Board matches no Tasks.
+    pub column_id: Option<Uuid>,
+}
+
+/// What a Project's Tasks must match to be listed. A Task must match every
+/// field that is set; with none set, every Task matches.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ProjectTaskMatch<'a> {
+    /// Text the title or Task Reference contains, ignoring case.
+    pub search: Option<&'a str>,
+    pub board_id: Option<Uuid>,
+    pub column_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

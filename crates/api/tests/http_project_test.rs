@@ -558,6 +558,203 @@ async fn search_pages_through_matches_and_leaves_out_deleted_tasks() {
     );
 }
 
+// ── Narrowing a Project's Tasks by Board and Column ──────────────────────────
+
+/// A Project whose Tasks sit on two Boards that both have a "Done" Column.
+struct ProjectOnTwoBoards {
+    server: TestServer,
+    project_id: String,
+    roadmap: String,
+    bugs: String,
+    roadmap_to_do: String,
+    roadmap_done: String,
+    bugs_done: String,
+}
+
+async fn created_id(server: &TestServer, path: &str, body: serde_json::Value) -> String {
+    let response = server.post(path).json(&body).await;
+    response.assert_status(StatusCode::CREATED);
+    let created: serde_json::Value = response.json();
+    created["id"].as_str().unwrap().to_string()
+}
+
+/// Its Tasks, oldest first: "plan login" and "plan docs" in Roadmap's To do,
+/// "ship login" in Roadmap's Done, "fix login" in Bugs' Done, and "loose login"
+/// in no Column. Another Project has a Task in Roadmap's To do.
+async fn project_on_two_boards() -> ProjectOnTwoBoards {
+    let server = common::authed_server().await;
+    let project_id = common::create_project(&server).await;
+    let other_project_id = common::create_project(&server).await;
+    let roadmap = created_id(&server, "/boards", json!({"name": "Roadmap"})).await;
+    let bugs = created_id(&server, "/boards", json!({"name": "Bugs"})).await;
+    let roadmap_columns = format!("/boards/{roadmap}/columns");
+    let bugs_columns = format!("/boards/{bugs}/columns");
+    let to_do = json!({"name": "To do", "position": 0});
+    let done = json!({"name": "Done", "position": 1});
+    let roadmap_to_do = created_id(&server, &roadmap_columns, to_do).await;
+    let roadmap_done = created_id(&server, &roadmap_columns, done.clone()).await;
+    let bugs_done = created_id(&server, &bugs_columns, done).await;
+
+    for (title, project, column) in [
+        ("plan login", &project_id, Some(&roadmap_to_do)),
+        ("plan docs", &project_id, Some(&roadmap_to_do)),
+        ("ship login", &project_id, Some(&roadmap_done)),
+        ("fix login", &project_id, Some(&bugs_done)),
+        ("loose login", &project_id, None),
+        ("not ours login", &other_project_id, Some(&roadmap_to_do)),
+    ] {
+        let task = json!({"title": title, "project_id": project, "column_id": column});
+        created_id(&server, "/tasks", task).await;
+    }
+
+    ProjectOnTwoBoards {
+        server,
+        project_id,
+        roadmap,
+        bugs,
+        roadmap_to_do,
+        roadmap_done,
+        bugs_done,
+    }
+}
+
+impl ProjectOnTwoBoards {
+    /// The titles of the Tasks matching the query, newest first, and the total.
+    async fn matching(&self, query: &[(&str, &str)]) -> (Vec<String>, i64) {
+        // A blank `q` is the same as none.
+        search(&self.server, &self.project_id, "", query).await
+    }
+}
+
+#[tokio::test]
+async fn board_id_keeps_only_tasks_on_that_board() {
+    let on = project_on_two_boards().await;
+
+    assert_eq!(
+        on.matching(&[("board_id", &on.roadmap)]).await,
+        found(&["ship login", "plan docs", "plan login"])
+    );
+    assert_eq!(
+        on.matching(&[("board_id", &on.bugs)]).await,
+        found(&["fix login"])
+    );
+}
+
+#[tokio::test]
+async fn column_id_keeps_only_tasks_in_that_column() {
+    let on = project_on_two_boards().await;
+
+    assert_eq!(
+        on.matching(&[("column_id", &on.roadmap_to_do)]).await,
+        found(&["plan docs", "plan login"])
+    );
+    // Not the "Done" Column of the other Board.
+    assert_eq!(
+        on.matching(&[("column_id", &on.bugs_done)]).await,
+        found(&["fix login"])
+    );
+}
+
+#[tokio::test]
+async fn board_id_and_column_id_must_both_match() {
+    let on = project_on_two_boards().await;
+
+    assert_eq!(
+        on.matching(&[("board_id", &on.roadmap), ("column_id", &on.roadmap_done)])
+            .await,
+        found(&["ship login"])
+    );
+    assert_eq!(
+        on.matching(&[("board_id", &on.roadmap), ("column_id", &on.bugs_done)])
+            .await,
+        found(&[])
+    );
+}
+
+#[tokio::test]
+async fn board_id_and_column_id_combine_with_the_search() {
+    let on = project_on_two_boards().await;
+    let login =
+        async |query: &[(&str, &str)]| search(&on.server, &on.project_id, "login", query).await;
+
+    assert_eq!(
+        login(&[("board_id", &on.roadmap)]).await,
+        found(&["ship login", "plan login"])
+    );
+    assert_eq!(
+        login(&[("column_id", &on.roadmap_to_do)]).await,
+        found(&["plan login"])
+    );
+    assert_eq!(
+        login(&[("board_id", &on.roadmap), ("column_id", &on.roadmap_done)]).await,
+        found(&["ship login"])
+    );
+}
+
+#[tokio::test]
+async fn paging_goes_through_the_tasks_on_a_board_without_deleted_ones() {
+    let on = project_on_two_boards().await;
+    let gone = json!({
+        "title": "gone",
+        "project_id": on.project_id,
+        "column_id": on.roadmap_done,
+    });
+    let gone_id = created_id(&on.server, "/tasks", gone).await;
+    on.server
+        .delete(&format!("/tasks/{gone_id}"))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    let page = |titles: &[&str]| (found(titles).0, 3);
+    let board = ("board_id", on.roadmap.as_str());
+    assert_eq!(
+        on.matching(&[board, ("limit", "2")]).await,
+        page(&["ship login", "plan docs"])
+    );
+    assert_eq!(
+        on.matching(&[board, ("limit", "2"), ("offset", "2")]).await,
+        page(&["plan login"])
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_board_or_column_matches_no_tasks() {
+    let on = project_on_two_boards().await;
+    let unknown = Uuid::new_v4().to_string();
+
+    for name in ["board_id", "column_id"] {
+        assert_eq!(on.matching(&[(name, &unknown)]).await, found(&[]), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_malformed_board_or_column_id_is_a_bad_request() {
+    let (server, project_id) = project_with_tasks(1).await;
+
+    for query in ["board_id=roadmap", "column_id=1", "board_id=", "column_id="] {
+        let response = server
+            .get(&format!("/projects/{project_id}/tasks?{query}"))
+            .await;
+        assert_eq!(response.status_code(), StatusCode::BAD_REQUEST, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn without_board_id_and_column_id_tasks_in_no_column_are_listed() {
+    let on = project_on_two_boards().await;
+
+    assert_eq!(
+        on.matching(&[]).await,
+        found(&[
+            "loose login",
+            "fix login",
+            "ship login",
+            "plan docs",
+            "plan login"
+        ])
+    );
+}
+
 // ── Prefixes ─────────────────────────────────────────────────────────────────
 
 #[tokio::test]

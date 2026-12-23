@@ -9,7 +9,7 @@ use axum::{
 use uuid::Uuid;
 
 use models::project::{CreateProject, Project, UpdateProject, is_valid_prefix};
-use models::task::{ProjectTaskPage, ProjectTasksQueryParams};
+use models::task::{ProjectTaskMatch, ProjectTaskPage, ProjectTasksQueryParams};
 use repositories::project_repository::{
     DeleteProjectOutcome, ProjectRepository, UpdateProjectOutcome,
 };
@@ -155,8 +155,8 @@ pub async fn delete_project(
         ProjectTasksQueryParams,
     ),
     responses(
-        (status = 200, description = "One page of the Project's Tasks, or of those matching `q`, and how many there are in all, newest first and without Deleted Tasks, each with its Column's name and its Board's id and name (`null` when it is in no Column)", body = ProjectTaskPage),
-        (status = 400, description = "`limit` is below 1, `offset` is negative, or either is not a number"),
+        (status = 200, description = "One page of the Project's Tasks, or of those matching `q`, `board_id` and `column_id`, and how many there are in all, newest first and without Deleted Tasks, each with its Column's name and its Board's id and name (`null` when it is in no Column)", body = ProjectTaskPage),
+        (status = 400, description = "`limit` is below 1, `offset` is negative, either is not a number, or `board_id` or `column_id` is not a UUID"),
         (status = 404, description = "Project not found"),
         (status = 500, description = "Internal server error")
     ),
@@ -173,11 +173,15 @@ pub async fn list_project_tasks(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    let search = params.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    let matching = ProjectTaskMatch {
+        search: params.q.as_deref().map(str::trim).filter(|q| !q.is_empty()),
+        board_id: params.board_id,
+        column_id: params.column_id,
+    };
 
     match repo.find_by_id(id).await {
         Ok(Some(_)) => repo
-            .find_tasks(id, search, limit, offset)
+            .find_tasks(id, matching, limit, offset)
             .await
             .map(|page| Json(page))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),

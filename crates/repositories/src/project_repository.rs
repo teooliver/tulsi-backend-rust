@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use cache::RedisCache;
 use models::project::{CreateProject, Project, UpdateProject};
-use models::task::{ProjectTask, ProjectTaskPage};
+use models::task::{ProjectTask, ProjectTaskMatch, ProjectTaskPage};
 
 use crate::cache_keys as keys;
 
@@ -208,29 +208,36 @@ impl ProjectRepository {
 
     /// One page of the Project's Tasks, newest first and without Deleted Tasks,
     /// each with its Column's name and its Board's id and name, plus how many
-    /// Tasks there are in all. With `search`, only Tasks whose title or Task
-    /// Reference contains it, ignoring case, are returned and counted. Tasks created at the same moment are
-    /// ordered by id, so paging never repeats or misses one. Not cached: the names belong to
-    /// other rows, and a rename of a Column or Board would have to find every
-    /// Project with a Task in it to clear the list.
+    /// Tasks there are in all. Only Tasks that match `matching` are returned and
+    /// counted. Tasks created at the same moment are ordered by id, so paging
+    /// never repeats or misses one. Not cached: the names belong to other rows,
+    /// and a rename of a Column or Board would have to find every Project with
+    /// a Task in it to clear the list.
     pub async fn find_tasks(
         &self,
         project_id: Uuid,
-        search: Option<&str>,
+        matching: ProjectTaskMatch<'_>,
         limit: i64,
         offset: i64,
     ) -> Result<ProjectTaskPage, sqlx::Error> {
-        let pattern = search.map(contains_pattern);
+        let pattern = matching.search.map(contains_pattern);
 
         // Counted on its own: a window count would be lost with the rows when
-        // `offset` is past the end.
+        // `offset` is past the end. Its conditions must stay the same as those of
+        // the page below.
         let (total,): (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM tasks
-            WHERE project_id = $1 AND deleted_at IS NULL
-                AND ($2::text IS NULL OR title ILIKE $2 OR reference ILIKE $2)",
+            "SELECT COUNT(*)
+            FROM tasks t
+            LEFT JOIN columns c ON c.id = t.column_id
+            WHERE t.project_id = $1 AND t.deleted_at IS NULL
+                AND ($2::text IS NULL OR t.title ILIKE $2 OR t.reference ILIKE $2)
+                AND ($3::uuid IS NULL OR c.board_id = $3)
+                AND ($4::uuid IS NULL OR t.column_id = $4)",
         )
         .bind(project_id)
         .bind(&pattern)
+        .bind(matching.board_id)
+        .bind(matching.column_id)
         .fetch_one(&self.pool)
         .await?;
 
@@ -241,11 +248,15 @@ impl ProjectRepository {
             LEFT JOIN boards b ON b.id = c.board_id
             WHERE t.project_id = $1 AND t.deleted_at IS NULL
                 AND ($2::text IS NULL OR t.title ILIKE $2 OR t.reference ILIKE $2)
+                AND ($3::uuid IS NULL OR c.board_id = $3)
+                AND ($4::uuid IS NULL OR t.column_id = $4)
             ORDER BY t.created_at DESC, t.id DESC
-            LIMIT $3 OFFSET $4",
+            LIMIT $5 OFFSET $6",
         )
         .bind(project_id)
         .bind(&pattern)
+        .bind(matching.board_id)
+        .bind(matching.column_id)
         .bind(limit)
         .bind(offset)
         .fetch_all(&self.pool)
