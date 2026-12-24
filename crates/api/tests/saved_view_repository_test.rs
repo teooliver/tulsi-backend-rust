@@ -307,6 +307,7 @@ async fn test_find_tasks_for_saved_view_empty_filters_returns_all_tasks() {
                     description: None,
                     project_id: r.project,
                     assigned_to: None,
+                    estimate: None,
                     column_id: None,
                 },
             )
@@ -352,6 +353,7 @@ async fn test_find_tasks_for_saved_view_assigned_to_filter() {
                 description: None,
                 project_id: r.project,
                 assigned_to: Some(assignee),
+                estimate: None,
                 column_id: None,
             },
         )
@@ -366,6 +368,7 @@ async fn test_find_tasks_for_saved_view_assigned_to_filter() {
                 description: None,
                 project_id: r.project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )
@@ -416,6 +419,7 @@ async fn test_find_tasks_for_saved_view_multiple_assignees() {
                     description: None,
                     project_id: r.project,
                     assigned_to: Some(assignee),
+                    estimate: None,
                     column_id: None,
                 },
             )
@@ -431,6 +435,7 @@ async fn test_find_tasks_for_saved_view_multiple_assignees() {
                 description: None,
                 project_id: r.project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )
@@ -478,6 +483,7 @@ async fn test_find_tasks_for_saved_view_author_filter() {
                 description: None,
                 project_id: r.project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )
@@ -492,6 +498,7 @@ async fn test_find_tasks_for_saved_view_author_filter() {
                 description: None,
                 project_id: r.project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )
@@ -541,6 +548,7 @@ async fn test_find_tasks_for_saved_view_date_filter() {
                 description: None,
                 project_id: r.project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )

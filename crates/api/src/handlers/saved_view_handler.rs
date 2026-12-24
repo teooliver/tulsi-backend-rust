@@ -8,6 +8,7 @@ use axum::{
 };
 use uuid::Uuid;
 
+use crate::estimate_json::EstimateJson;
 use auth::AuthUser;
 use models::saved_view::{CreateSavedView, SavedViewResponse, UpdateSavedView};
 use models::task::Task;
@@ -65,6 +66,7 @@ pub async fn get_saved_view(
     request_body = CreateSavedView,
     responses(
         (status = 201, description = "Saved View created", body = SavedViewResponse),
+        (status = 400, description = "Malformed JSON, or an estimate that isn't a number, 0 or more"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Saved Views"
@@ -72,7 +74,7 @@ pub async fn get_saved_view(
 pub async fn create_saved_view(
     auth_user: AuthUser,
     State(repo): State<Arc<SavedViewRepository>>,
-    Json(input): Json<CreateSavedView>,
+    EstimateJson(input): EstimateJson<CreateSavedView>,
 ) -> Result<impl IntoResponse, StatusCode> {
     repo.create(auth_user.user_id, input)
         .await
@@ -92,6 +94,7 @@ pub async fn create_saved_view(
     request_body = UpdateSavedView,
     responses(
         (status = 200, description = "Saved View updated", body = SavedViewResponse),
+        (status = 400, description = "Malformed JSON, or an estimate that isn't a number, 0 or more"),
         (status = 404, description = "Saved View not found"),
         (status = 422, description = "`null` for a field that can't be empty"),
         (status = 500, description = "Internal server error")
@@ -102,7 +105,7 @@ pub async fn update_saved_view(
     auth_user: AuthUser,
     State(repo): State<Arc<SavedViewRepository>>,
     Path(id): Path<Uuid>,
-    Json(input): Json<UpdateSavedView>,
+    EstimateJson(input): EstimateJson<UpdateSavedView>,
 ) -> Result<impl IntoResponse, StatusCode> {
     match repo.update(id, auth_user.user_id, input).await {
         Ok(Some(saved_view)) => Ok(Json(SavedViewResponse::from(saved_view))),

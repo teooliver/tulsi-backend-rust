@@ -67,6 +67,7 @@ dependencies = [
  "observability",
  "redis",
  "repositories",
+ "serde",
  "serde_json",
  "sqlx",
  "tokio",

@@ -1,3 +1,4 @@
+use crate::estimate::Estimate;
 use crate::update_field::reject_null;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,9 @@ pub struct SavedViewFilters {
     pub project_id: Option<Vec<Uuid>>,
     pub column_id: Option<Vec<Uuid>>,
     pub label_id: Option<Vec<Uuid>>,
+    /// Tasks with any of these estimates. `null` in the list matches Tasks
+    /// with no estimate, so `[1, 2, null]` is "small, or not estimated yet".
+    pub estimate: Option<Vec<Option<Estimate>>>,
     pub created_after: Option<DateTime<Utc>>,
     pub created_before: Option<DateTime<Utc>>,
 }

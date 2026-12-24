@@ -302,3 +302,108 @@ async fn saved_views_endpoints_require_auth() {
         .await
         .assert_status(StatusCode::UNAUTHORIZED);
 }
+
+// ── TUL-024: the estimate Filter ─────────────────────────────────────────────
+
+/// Saves a View with this estimate Filter, Executes it and returns the titles
+/// of the matching Tasks, sorted.
+async fn titles_matching_estimate(
+    server: &TestServer,
+    token: &str,
+    estimate: serde_json::Value,
+) -> Vec<String> {
+    let response = server
+        .post("/saved-views")
+        .add_header(axum::http::header::AUTHORIZATION, bearer(token))
+        .json(&json!({"name": "By estimate", "filters": {"estimate": estimate}}))
+        .await;
+    response.assert_status(StatusCode::CREATED);
+    let saved_view: serde_json::Value = response.json();
+    assert_eq!(saved_view["filters"]["estimate"], estimate);
+
+    let id = saved_view["id"].as_str().unwrap();
+    let tasks: Vec<serde_json::Value> = server
+        .get(&format!("/saved-views/{id}/tasks"))
+        .add_header(axum::http::header::AUTHORIZATION, bearer(token))
+        .await
+        .json();
+    let mut titles: Vec<String> = tasks
+        .iter()
+        .map(|task| task["title"].as_str().unwrap().to_string())
+        .collect();
+    titles.sort();
+    titles
+}
+
+#[tokio::test]
+async fn execute_saved_view_filters_by_estimate() {
+    let server = setup().await;
+    let (token, _) = register(&server).await;
+    let project: serde_json::Value = server
+        .post("/projects")
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
+        .json(&json!({"name": "Sizes", "prefix": "SIZE"}))
+        .await
+        .json();
+    for (title, estimate) in [
+        ("large", json!(13)),
+        ("medium", json!(5)),
+        ("small", json!(0.1)),
+        ("unknown", json!(null)),
+    ] {
+        server
+            .post("/tasks")
+            .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
+            .json(&json!({"project_id": project["id"], "title": title, "estimate": estimate}))
+            .await
+            .assert_status(StatusCode::CREATED);
+    }
+
+    for (estimate, expected) in [
+        (json!([5]), vec!["medium"]),
+        (json!([0.1, 13]), vec!["large", "small"]),
+        (json!([8]), vec![]),
+        (json!([null]), vec!["unknown"]),
+        (json!([0.1, null]), vec!["small", "unknown"]),
+        (json!([]), vec!["large", "medium", "small", "unknown"]),
+        (json!(null), vec!["large", "medium", "small", "unknown"]),
+    ] {
+        let titles = titles_matching_estimate(&server, &token, estimate.clone()).await;
+        assert_eq!(titles, expected, "{estimate}");
+    }
+}
+
+#[tokio::test]
+async fn a_saved_view_refuses_an_invalid_estimate() {
+    let server = setup().await;
+    let (token, _) = register(&server).await;
+    let created: serde_json::Value = server
+        .post("/saved-views")
+        .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
+        .json(&json!({"name": "V", "filters": {}}))
+        .await
+        .json();
+    let id = created["id"].as_str().unwrap();
+    let body = json!({"name": "V", "filters": {"estimate": [3, -1]}});
+
+    let responses = [
+        server
+            .post("/saved-views")
+            .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
+            .json(&body)
+            .await,
+        server
+            .put(&format!("/saved-views/{id}"))
+            .add_header(axum::http::header::AUTHORIZATION, bearer(&token))
+            .json(&body)
+            .await,
+    ];
+
+    for response in responses {
+        response.assert_status(StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response.json::<serde_json::Value>()["error"],
+            "estimate must be a number, 0 or more"
+        );
+    }
+}

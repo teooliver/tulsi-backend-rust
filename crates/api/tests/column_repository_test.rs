@@ -265,6 +265,7 @@ async fn test_find_tasks_in_column() {
                     description: None,
                     project_id: project,
                     assigned_to: None,
+                    estimate: None,
                     column_id: Some(column.id),
                 },
             )
@@ -315,6 +316,7 @@ async fn test_move_task_to_column() {
                 description: None,
                 project_id: project,
                 assigned_to: None,
+                estimate: None,
                 column_id: Some(col_todo.id),
             },
         )
@@ -398,6 +400,7 @@ async fn test_concurrent_reorders_keep_every_task_once() {
                     description: None,
                     project_id: project,
                     assigned_to: None,
+                    estimate: None,
                     column_id: Some(column.id),
                 },
             )

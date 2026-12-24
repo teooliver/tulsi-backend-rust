@@ -40,6 +40,7 @@ async fn make_task(r: &Repos, title: &str) -> Uuid {
                 description: None,
                 project_id: r.project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )

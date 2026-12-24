@@ -102,8 +102,8 @@ impl TaskRepository {
                 RETURNING prefix, last_number
             )
             INSERT INTO tasks (title, description, project_id, author, assigned_to, column_id,
-                               position, reference_prefix, reference_number)
-            SELECT $1, $2, $3, $4, $5, $6, $7, counter.prefix, counter.last_number FROM counter
+                               position, estimate, reference_prefix, reference_number)
+            SELECT $1, $2, $3, $4, $5, $6, $7, $8, counter.prefix, counter.last_number FROM counter
             RETURNING *",
         )
         .bind(&input.title)
@@ -113,6 +113,7 @@ impl TaskRepository {
         .bind(input.assigned_to)
         .bind(input.column_id)
         .bind(position)
+        .bind(input.estimate)
         .fetch_optional(&mut *tx)
         .await?;
 
@@ -159,6 +160,7 @@ impl TaskRepository {
                 assigned_to = CASE WHEN $6 THEN $7 ELSE t.assigned_to END,
                 column_id = CASE WHEN $8 THEN $9 ELSE t.column_id END,
                 position = CASE WHEN $10 THEN $11 ELSE t.position END,
+                estimate = CASE WHEN $12 THEN $13 ELSE t.estimate END,
                 updated_at = NOW()
             FROM old
             WHERE t.id = old.id AND t.deleted_at IS NULL
@@ -177,6 +179,8 @@ impl TaskRepository {
         .bind(input.column_id)
         .bind(position.is_some())
         .bind(position)
+        .bind(input.estimate.is_change())
+        .bind(input.estimate.new_value())
         .fetch_optional(&mut *tx)
         .await?;
 

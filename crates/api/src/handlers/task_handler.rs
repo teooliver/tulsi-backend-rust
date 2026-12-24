@@ -8,6 +8,7 @@ use axum::{
 };
 use uuid::Uuid;
 
+use crate::estimate_json::EstimateJson;
 use auth::AuthUser;
 use models::task::{CreateTask, Task, UpdateTask};
 use models::task_history::TaskEventType;
@@ -85,6 +86,7 @@ pub async fn get_task_by_reference(
     request_body = CreateTask,
     responses(
         (status = 201, description = "Task created", body = Task),
+        (status = 400, description = "Malformed JSON, or an estimate that isn't a number, 0 or more"),
         (status = 422, description = "Missing `project_id`, or no such Project"),
         (status = 500, description = "Internal server error")
     ),
@@ -94,7 +96,7 @@ pub async fn create_task(
     auth_user: AuthUser,
     State(repo): State<Arc<TaskRepository>>,
     Extension(history_repo): Extension<Arc<TaskHistoryRepository>>,
-    Json(input): Json<CreateTask>,
+    EstimateJson(input): EstimateJson<CreateTask>,
 ) -> Result<impl IntoResponse, StatusCode> {
     let task = match repo.create(auth_user.user_id, input).await {
         Ok(Some(task)) => task,
@@ -125,6 +127,7 @@ pub async fn create_task(
     request_body = UpdateTask,
     responses(
         (status = 200, description = "Task updated", body = Task),
+        (status = 400, description = "Malformed JSON, or an estimate that isn't a number, 0 or more"),
         (status = 404, description = "Task not found"),
         (status = 422, description = "`null` for a field that can't be empty"),
         (status = 500, description = "Internal server error")
@@ -136,7 +139,7 @@ pub async fn update_task(
     State(repo): State<Arc<TaskRepository>>,
     Extension(history_repo): Extension<Arc<TaskHistoryRepository>>,
     Path(id): Path<Uuid>,
-    Json(input): Json<UpdateTask>,
+    EstimateJson(input): EstimateJson<UpdateTask>,
 ) -> Result<impl IntoResponse, StatusCode> {
     let old_task = match repo.find_by_id(id).await {
         Ok(Some(task)) => task,
@@ -217,6 +220,20 @@ async fn record_task_changes(
             .await
         {
             tracing::warn!("Failed to record assignment change history: {e}");
+        }
+    }
+    if old_task.estimate != new_task.estimate {
+        if let Err(e) = history_repo
+            .record(
+                task_id,
+                user_id,
+                TaskEventType::EstimateChanged,
+                old_task.estimate.map(|e| e.to_string()),
+                new_task.estimate.map(|e| e.to_string()),
+            )
+            .await
+        {
+            tracing::warn!("Failed to record estimate change history: {e}");
         }
     }
     if old_task.project_id != new_task.project_id {
