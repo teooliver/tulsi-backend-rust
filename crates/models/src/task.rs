@@ -1,3 +1,4 @@
+use crate::estimate::Estimate;
 use crate::update_field::{UpdateField, reject_null};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,8 @@ pub struct Task {
     pub author: Option<Uuid>,
     pub assigned_to: Option<Uuid>,
     pub column_id: Option<Uuid>,
+    /// How big the Task is, in story points; `null` when it has no estimate.
+    pub estimate: Option<Estimate>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -98,6 +101,8 @@ pub struct CreateTask {
     pub project_id: Uuid,
     pub assigned_to: Option<Uuid>,
     pub column_id: Option<Uuid>,
+    /// Left out or `null` for no estimate.
+    pub estimate: Option<Estimate>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -118,4 +123,8 @@ pub struct UpdateTask {
     #[serde(default, deserialize_with = "reject_null")]
     #[schema(nullable = false)]
     pub column_id: Option<Uuid>,
+    /// An estimate sets it, `null` clears it, left out keeps it.
+    #[serde(default)]
+    #[schema(value_type = Option<Estimate>)]
+    pub estimate: UpdateField<Estimate>,
 }

@@ -14,6 +14,7 @@ pub enum TaskEventType {
     ColumnChanged,
     AssignmentChanged,
     ProjectChanged,
+    EstimateChanged,
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, ToSchema)]

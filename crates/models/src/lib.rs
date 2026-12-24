@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod board;
 pub mod column;
+pub mod estimate;
 pub mod label;
 pub mod project;
 pub mod refresh_token;

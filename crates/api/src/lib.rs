@@ -1,3 +1,4 @@
+pub mod estimate_json;
 pub mod handlers;
 pub mod refresh_cookie;
 pub mod routes;
@@ -116,6 +117,7 @@ impl utoipa::Modify for SecurityAddon {
         models::board::Board,
         models::board::CreateBoard,
         models::board::UpdateBoard,
+        models::estimate::Estimate,
         models::task::Task,
         models::task::ProjectTask,
         models::task::ProjectTaskPage,

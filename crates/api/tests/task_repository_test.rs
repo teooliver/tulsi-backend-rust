@@ -18,6 +18,7 @@ fn new_task(title: &str, project_id: Uuid) -> CreateTask {
         description: None,
         project_id,
         assigned_to: None,
+        estimate: None,
         column_id: None,
     }
 }
@@ -31,6 +32,7 @@ async fn test_create_task() {
         description: Some("A description".to_string()),
         project_id: project,
         assigned_to: None,
+        estimate: None,
         column_id: None,
     };
 
@@ -52,6 +54,7 @@ async fn test_create_task_with_default_description() {
         description: None,
         project_id: project,
         assigned_to: None,
+        estimate: None,
         column_id: None,
     };
 
@@ -78,6 +81,7 @@ async fn test_find_all() {
                 description: None,
                 project_id: project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )
@@ -105,6 +109,7 @@ async fn test_find_by_id() {
                 description: None,
                 project_id: project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )
@@ -137,6 +142,7 @@ async fn test_update_task() {
                 description: Some("Original desc".to_string()),
                 project_id: project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )
@@ -152,6 +158,7 @@ async fn test_update_task() {
                 description: None,
                 project_id: None,
                 assigned_to: UpdateField::Keep,
+                estimate: UpdateField::Keep,
                 column_id: None,
             },
         )
@@ -176,6 +183,7 @@ async fn test_update_task_not_found() {
                 description: None,
                 project_id: None,
                 assigned_to: UpdateField::Keep,
+                estimate: UpdateField::Keep,
                 column_id: None,
             },
         )
@@ -197,6 +205,7 @@ async fn test_delete_task() {
                 description: None,
                 project_id: project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )
@@ -232,6 +241,7 @@ async fn test_update_partial_fields() {
                 description: Some("Original desc".to_string()),
                 project_id: project,
                 assigned_to: None,
+                estimate: None,
                 column_id: None,
             },
         )
@@ -248,6 +258,7 @@ async fn test_update_partial_fields() {
                 description: Some("New desc".to_string()),
                 project_id: None,
                 assigned_to: UpdateField::Keep,
+                estimate: UpdateField::Keep,
                 column_id: None,
             },
         )
@@ -386,6 +397,7 @@ async fn test_reference_survives_project_change() {
                 description: None,
                 project_id: Some(api),
                 assigned_to: UpdateField::Keep,
+                estimate: UpdateField::Keep,
                 column_id: None,
             },
         )
@@ -426,4 +438,29 @@ async fn test_find_by_reference() {
             .unwrap()
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn the_database_refuses_an_invalid_estimate() {
+    let pool = common::setup_test_db().await;
+    let author = common::make_user(&pool).await;
+    let project_id = common::make_project(&pool).await;
+    let repo = TaskRepository::new(pool.clone(), None);
+    let task = repo
+        .create(author, new_task("T", project_id))
+        .await
+        .unwrap()
+        .unwrap();
+
+    for points in [-0.1, f64::INFINITY, f64::NAN] {
+        let result = sqlx::query("UPDATE tasks SET estimate = $2 WHERE id = $1")
+            .bind(task.id)
+            .bind(points)
+            .execute(&pool)
+            .await;
+
+        let error = result.unwrap_err();
+        let constraint = error.as_database_error().and_then(|e| e.constraint());
+        assert_eq!(constraint, Some("tasks_estimate_not_negative"), "{points}");
+    }
 }

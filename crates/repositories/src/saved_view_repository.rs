@@ -197,6 +197,19 @@ impl SavedViewRepository {
             }
         }
 
+        if let Some(estimates) = &filters.estimate {
+            if !estimates.is_empty() {
+                let points: Vec<f64> = estimates.iter().flatten().map(|e| e.points()).collect();
+                qb.push(" AND (estimate = ANY(");
+                qb.push_bind(points);
+                qb.push(")");
+                if estimates.contains(&None) {
+                    qb.push(" OR estimate IS NULL");
+                }
+                qb.push(")");
+            }
+        }
+
         if let Some(after) = filters.created_after {
             qb.push(" AND created_at >= ");
             qb.push_bind(after);

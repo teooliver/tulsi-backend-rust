@@ -200,6 +200,7 @@ async fn test_find_tasks() {
                     description: None,
                     project_id: project.id,
                     assigned_to: None,
+                    estimate: None,
                     column_id: None,
                 },
             )
@@ -222,6 +223,7 @@ fn new_task(title: &str, project_id: Uuid) -> CreateTask {
         description: None,
         project_id,
         assigned_to: None,
+        estimate: None,
         column_id: None,
     }
 }

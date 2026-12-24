@@ -162,6 +162,7 @@ async fn test_find_tasks() {
                     description: None,
                     project_id: project,
                     assigned_to: Some(user.id),
+                    estimate: None,
                     column_id: None,
                 },
             )

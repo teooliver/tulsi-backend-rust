@@ -773,3 +773,148 @@ async fn update_task_refuses_null_for_fields_that_cant_be_empty() {
     let fetched: serde_json::Value = server.get(&format!("/tasks/{id}")).await.json();
     assert_eq!(fetched["title"], "Keep");
 }
+
+// ── TUL-024: estimates ───────────────────────────────────────────────────────
+
+const INVALID_ESTIMATE: &str = "estimate must be a number, 0 or more";
+
+/// Creates a Task with this estimate (`null` for none) and returns its id.
+async fn create_estimated_task(server: &TestServer, estimate: serde_json::Value) -> String {
+    let project_id = common::create_project(server).await;
+    let response = server
+        .post("/tasks")
+        .json(&json!({"project_id": project_id, "title": "Sized", "estimate": estimate}))
+        .await;
+    response.assert_status(StatusCode::CREATED);
+    let created: serde_json::Value = response.json();
+    assert_eq!(created["estimate"], estimate);
+    created["id"].as_str().unwrap().to_string()
+}
+
+/// The (old, new) values of the Task's `EstimateChanged` events, newest first.
+async fn estimate_changes(
+    server: &TestServer,
+    id: &str,
+) -> Vec<(serde_json::Value, serde_json::Value)> {
+    let history: Vec<serde_json::Value> = server
+        .get(&format!("/tasks/{id}/history?event_type=EstimateChanged"))
+        .await
+        .json();
+    history
+        .into_iter()
+        .map(|event| (event["old_value"].clone(), event["new_value"].clone()))
+        .collect()
+}
+
+#[tokio::test]
+async fn create_task_accepts_any_number_from_0() {
+    let server = setup().await;
+
+    for points in [
+        json!(0),
+        json!(0.1),
+        json!(0.25),
+        json!(1.5),
+        json!(4),
+        json!(250),
+    ] {
+        let id = create_estimated_task(&server, points.clone()).await;
+        let fetched: serde_json::Value = server.get(&format!("/tasks/{id}")).await.json();
+        assert_eq!(fetched["estimate"], points);
+    }
+}
+
+#[tokio::test]
+async fn create_task_without_an_estimate_has_none() {
+    let server = setup().await;
+    let project_id = common::create_project(&server).await;
+
+    let created: serde_json::Value = server
+        .post("/tasks")
+        .json(&json!({"project_id": project_id, "title": "T"}))
+        .await
+        .json();
+
+    assert!(created["estimate"].is_null());
+}
+
+#[tokio::test]
+async fn creating_a_task_with_an_estimate_records_only_task_created() {
+    let server = setup().await;
+    let id = create_estimated_task(&server, json!(5)).await;
+
+    let history: Vec<serde_json::Value> = server.get(&format!("/tasks/{id}/history")).await.json();
+
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0]["event_type"], "TaskCreated");
+}
+
+#[tokio::test]
+async fn update_task_sets_changes_and_clears_the_estimate_and_records_each() {
+    let server = setup().await;
+    let id = create_estimated_task(&server, json!(null)).await;
+
+    for estimate in [json!(3), json!(0.5), json!(null)] {
+        let response = server
+            .put(&format!("/tasks/{id}"))
+            .json(&json!({"estimate": estimate}))
+            .await;
+        response.assert_status_ok();
+        assert_eq!(response.json::<serde_json::Value>()["estimate"], estimate);
+    }
+
+    assert_eq!(
+        estimate_changes(&server, &id).await,
+        [
+            (json!("0.5"), json!(null)),
+            (json!("3"), json!("0.5")),
+            (json!(null), json!("3")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn update_task_without_an_estimate_or_with_the_same_one_records_nothing() {
+    let server = setup().await;
+    let id = create_estimated_task(&server, json!(8)).await;
+
+    for body in [json!({"title": "Renamed"}), json!({"estimate": 8})] {
+        let response = server.put(&format!("/tasks/{id}")).json(&body).await;
+        response.assert_status_ok();
+        assert_eq!(response.json::<serde_json::Value>()["estimate"], 8);
+    }
+
+    assert!(estimate_changes(&server, &id).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_invalid_estimate_is_refused_and_says_what_is_allowed() {
+    let server = setup().await;
+    let project_id = common::create_project(&server).await;
+    let id = create_estimated_task(&server, json!(2)).await;
+
+    for estimate in [json!(-1), json!(-0.1), json!("3")] {
+        let created = server
+            .post("/tasks")
+            .json(&json!({"project_id": project_id, "title": "T", "estimate": estimate}))
+            .await;
+        let updated = server
+            .put(&format!("/tasks/{id}"))
+            .json(&json!({"title": "Changed", "estimate": estimate}))
+            .await;
+
+        for response in [created, updated] {
+            assert_eq!(
+                response.status_code(),
+                StatusCode::BAD_REQUEST,
+                "{estimate}"
+            );
+            let body: serde_json::Value = response.json();
+            assert_eq!(body["error"], INVALID_ESTIMATE, "{estimate}");
+        }
+    }
+
+    let fetched: serde_json::Value = server.get(&format!("/tasks/{id}")).await.json();
+    assert_eq!(fetched["estimate"], 2);
+    assert_eq!(fetched["title"], "Sized");
+}
