@@ -209,7 +209,7 @@ async fn test_find_tasks() {
     }
 
     let page = project_repo
-        .find_tasks(project.id, None, 50, 0)
+        .find_tasks(project.id, models::task::ProjectTaskMatch::default(), 50, 0)
         .await
         .unwrap();
     assert_eq!(page.tasks.len(), 2);
