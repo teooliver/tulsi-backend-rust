@@ -132,8 +132,7 @@ pub async fn setup_test_db() -> PgPool {
         .await
         .expect("Failed to acquire test database lock");
 
-    sqlx::migrate!("../../migrations")
-        .run(&pool)
+    api::run_migrations(&pool)
         .await
         .expect("Failed to run migrations");
 

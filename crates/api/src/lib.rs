@@ -1,5 +1,6 @@
 pub mod estimate_json;
 pub mod handlers;
+mod migrations;
 pub mod refresh_cookie;
 pub mod routes;
 
@@ -11,6 +12,8 @@ use sqlx::PgPool;
 use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+
+pub use migrations::run_migrations;
 
 use auth::{JwtSecret, require_auth};
 use cache::RedisCache;
