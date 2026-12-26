@@ -148,12 +148,20 @@ so the repo keeps no Railway config for now.
    Source settings show "Auto deploy unavailable" and "Could not load
    branches", and new commits only deploy through **Check for updates**
    (seen on the first deploy, 2026-12-13).
-2. **Deploys:** pushing to the connected branch deploys it. Turn on **Wait for
-   CI**: deploys then wait for the GitHub Actions workflows that run on that
-   branch, and are skipped if one fails. Two run on pushes to `main`: `fmt`
-   (formatting) and `test` (clippy with warnings as errors, and every test
-   against the docker compose Postgres and Redis).
-   ([GitHub autodeploys](https://docs.railway.com/guides/github-autodeploys))
+2. **Deploys:** GitHub Actions deploys, not Railway. Keep the service's branch
+   **disconnected** (Settings → Source) in every environment, or Railway also
+   deploys each push to `main` by itself, without waiting for the tests.
+   - **Staging:** `.github/workflows/deploy-staging.yml` runs on every push to
+     `main`: first `ci.yml` (formatting, clippy, every test), then
+     `railway up`, which uploads that commit for Railway to build.
+   - **Production:** deployed by hand from the Railway dashboard, until the
+     release workflow from TUL-042 exists.
+   - **Token:** `RAILWAY_TOKEN` is a secret of the `staging` environment in
+     GitHub. It is a Railway project token (Project Settings → Tokens), which
+     works for one Railway environment only. To replace it, create a new one,
+     update the secret, then delete the old one in Railway.
+
+   ([deploying with the CLI](https://docs.railway.com/cli/deploying))
 3. **Variables** (service → Variables):
    - `DATABASE_URL`: Neon direct URL with `?sslmode=verify-full`
    - `JWT_SECRET`: without it the server falls back to the public dev secret
