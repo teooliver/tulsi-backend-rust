@@ -52,6 +52,7 @@ Makefile                             # dev shortcuts: hooks, up, run, seed-local
 .githooks/pre-commit                 # rejects unformatted code; enable with `make hooks`
 .github/workflows/ci.yml             # Formatting, clippy (warnings fail) and all tests; on PRs and before every deploy
 .github/workflows/deploy-staging.yml # Pushes to main: ci.yml, then deploy to Railway staging
+.github/workflows/release.yml        # v* tags: ci.yml, approval, Neon restore point, deploy to Railway production
 ```
 
 Dependency direction is acyclic: `models`/`auth`/`cache`/`observability` are
