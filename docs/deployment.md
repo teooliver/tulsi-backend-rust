@@ -154,12 +154,13 @@ so the repo keeps no Railway config for now.
    - **Staging:** `.github/workflows/deploy-staging.yml` runs on every push to
      `main`: first `ci.yml` (formatting, clippy, every test), then
      `railway up`, which uploads that commit for Railway to build.
-   - **Production:** deployed by hand from the Railway dashboard, until the
-     release workflow from TUL-042 exists.
-   - **Token:** `RAILWAY_TOKEN` is a secret of the `staging` environment in
-     GitHub. It is a Railway project token (Project Settings → Tokens), which
-     works for one Railway environment only. To replace it, create a new one,
-     update the secret, then delete the old one in Railway.
+   - **Production:** `.github/workflows/release.yml` runs when a `v*` tag is
+     pushed. See [Releasing](#releasing).
+   - **Tokens:** the GitHub environments `staging` and `production` each have a
+     `RAILWAY_TOKEN` secret, a Railway project token (Project Settings →
+     Tokens) that works for one Railway environment only. `production` also has
+     `NEON_API_KEY`, and the variable `NEON_PROJECT_ID`. To replace a token,
+     create a new one, update the secret, then delete the old one.
 
    ([deploying with the CLI](https://docs.railway.com/cli/deploying))
 3. **Variables** (service → Variables):
@@ -192,6 +193,36 @@ the cleaner place, but it needs a binary mode that only migrates and exits,
 which the server doesn't have yet.
 ([pre-deploy](https://docs.railway.com/deployments/pre-deploy-command))
 
+### Releasing
+
+1. Try the change on staging. If the release has migrations, reset the
+   `staging` Neon branch first, so they run on current data. This deletes
+   everything on staging:
+
+   ```sh
+   neon branches reset staging --parent
+   ```
+
+   Then re-run the latest `deploy-staging` workflow in GitHub, which runs them.
+2. Tag the commit on `main` and push the tag. Tags are dates; add `.2` for a
+   second release on the same day.
+
+   ```sh
+   git switch main && git pull
+   git tag v2026.12.27 && git push origin v2026.12.27
+   ```
+
+3. The `release` workflow refuses a tag that isn't on `main`, runs every check,
+   then waits. Approve it in GitHub under Actions.
+4. It creates a restore point, the Neon branch `pre-<tag>-<time>`, deploys the
+   commit to Railway, and checks `/health`.
+
+Restore points delete themselves after 7 days, because Neon Free allows 10
+branches in all. If a release fails because there are too many, delete the
+oldest `pre-*` branches (`neon branches list`, `neon branches delete <name>`).
+Neon Free only goes back 6 hours on its own, so after that a restore point is
+the only copy.
+
 ### Rollback
 
 A rollback brings back older code. The database keeps its newer schema, which
@@ -199,16 +230,22 @@ is safe as long as every migration follows
 [ADR 0008](adr/0008-rollbacks-run-older-code-on-the-newer-schema.md).
 
 1. **Small bug, Tulsi still works:** don't roll back. Fix it and release again.
-2. **Tulsi is broken:** in Railway, open the `production` environment, find the
-   last good deployment under Deployments, and choose **Rollback** in its
-   three-dot menu. It reuses that deployment's image and variables, so there is
-   no build to wait for. Railway only offers it while it still keeps the image.
+2. **Tulsi is broken:** go back to the last good release, in one of two ways.
    Then fix the problem and release again.
-   ([deployment actions](https://docs.railway.com/deployments/deployment-actions))
+   - **Fastest:** in Railway, open the `production` environment, find the last
+     good deployment under Deployments, and choose **Rollback** in its
+     three-dot menu. It reuses that deployment's image and variables, so there
+     is no build or test run to wait for. Railway only offers it while it still
+     keeps the image.
+     ([deployment actions](https://docs.railway.com/deployments/deployment-actions))
+   - **Otherwise:** in GitHub, Actions → `release` → Run workflow, and choose the
+     older tag under "Use workflow from". It runs the checks, waits for
+     approval and builds the code again.
 3. **Data was damaged:** roll back the code first, so it stops. Then restore the
-   data from Neon, from an earlier point in time or from a branch made before
-   the release. **This loses everything Users wrote after that point**, so if
-   only some rows are damaged, copy those from the restored branch instead.
+   data from Neon, from the `pre-<tag>-<time>` branch made before the release,
+   or from a point in the last 6 hours. **This loses everything Users wrote
+   after that point**, so if only some rows are damaged, copy those from the
+   restored branch instead.
 
 - Go back one release at a time. Across several, check each migration between
   them against the ADR.
@@ -216,9 +253,6 @@ is safe as long as every migration follows
   migrations, so they are only safe if no migration ran since.
 - If a deploy fails its health check after its migrations ran, the old version
   keeps serving but may answer `500`. Restart it in Railway.
-
-Once the release workflow exists (TUL-042), releasing the previous tag again is
-the usual way to do step 2.
 
 ### Health check
 

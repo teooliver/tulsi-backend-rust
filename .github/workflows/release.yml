@@ -1,0 +1,78 @@
+# Releases a tag to production: `git tag v2026.12.27 && git push origin v2026.12.27`.
+#
+# To roll back, run this workflow again on an older tag: Actions → release →
+# Run workflow → choose the tag under "Use workflow from". See "Releasing" and
+# "Rollback" in docs/deployment.md.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-tag:
+    runs-on: ubuntu-latest
+    steps:
+      # The full history, to look for the tagged commit on main.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Refuse anything but a v* tag on main
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            echo "::error::Run this on a v* tag, not on $GITHUB_REF."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main."
+            exit 1
+          fi
+
+  ci:
+    needs: check-tag
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Waits here for approval; the secrets are only available after it.
+    environment:
+      name: production
+      url: https://api.tulsi.work
+    # Never two releases at once.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      # Installed in its own step, so the install scripts never see the secrets.
+      - run: npm install --global @railway/cli@5.91.2 neon@9.25.0
+      # A copy of the production data from just before the release. The time in
+      # the name lets the same tag be released again. Without a compute it uses no
+      # compute hours, and it deletes itself, since Neon Free allows 10 branches.
+      # --no-secrets keeps connection details out of this public log.
+      - name: Create a restore point in Neon
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+        run: |
+          neon branches create \
+            --project-id "${NEON_PROJECT_ID:?Set it as a variable of the production environment}" \
+            --name "pre-$GITHUB_REF_NAME-$(date -u +%Y%m%d-%H%M%S)" \
+            --parent production \
+            --no-compute \
+            --no-secrets \
+            --expires-at "$(date -u -d '+7 days' +%Y-%m-%dT%H:%M:%SZ)"
+      # Same as in deploy-staging.yml. This environment's token only works for
+      # Railway's production environment.
+      - name: Deploy to Railway
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up --ci --service tulsi-backend-rust --message "$GITHUB_REF_NAME ${GITHUB_SHA::7}"
+      - name: Check that the API answers
+        run: curl --fail --silent --show-error --retry 5 --retry-all-errors https://api.tulsi.work/health
