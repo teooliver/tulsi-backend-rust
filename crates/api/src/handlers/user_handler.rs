@@ -27,7 +27,7 @@ pub async fn list_users(
 ) -> Result<impl IntoResponse, StatusCode> {
     repo.find_all()
         .await
-        .map(|users| Json(users))
+        .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
@@ -131,7 +131,7 @@ pub async fn list_user_tasks(
         Ok(Some(_)) => repo
             .find_tasks(id)
             .await
-            .map(|tasks| Json(tasks))
+            .map(Json)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),
         Ok(None) => Err(StatusCode::NOT_FOUND),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),

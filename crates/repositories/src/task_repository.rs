@@ -18,10 +18,10 @@ impl TaskRepository {
     }
 
     pub async fn find_all(&self) -> Result<Vec<Task>, sqlx::Error> {
-        if let Some(cache) = &self.cache {
-            if let Some(tasks) = cache.get::<Vec<Task>>(keys::TASKS_ALL).await {
-                return Ok(tasks);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(tasks) = cache.get::<Vec<Task>>(keys::TASKS_ALL).await
+        {
+            return Ok(tasks);
         }
 
         let tasks = sqlx::query_as::<_, Task>(
@@ -40,10 +40,10 @@ impl TaskRepository {
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Task>, sqlx::Error> {
         let key = keys::task(id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(task) = cache.get::<Task>(&key).await {
-                return Ok(Some(task));
-            }
+        if let Some(cache) = &self.cache
+            && let Some(task) = cache.get::<Task>(&key).await
+        {
+            return Ok(Some(task));
         }
 
         let task =

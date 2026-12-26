@@ -19,10 +19,10 @@ impl LabelRepository {
     pub async fn find_all(&self) -> Result<Vec<Label>, sqlx::Error> {
         let key = keys::LABELS_ALL;
 
-        if let Some(cache) = &self.cache {
-            if let Some(labels) = cache.get::<Vec<Label>>(key).await {
-                return Ok(labels);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(labels) = cache.get::<Vec<Label>>(key).await
+        {
+            return Ok(labels);
         }
 
         let labels = sqlx::query_as::<_, Label>("SELECT * FROM labels ORDER BY name ASC")
@@ -39,10 +39,10 @@ impl LabelRepository {
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Label>, sqlx::Error> {
         let key = keys::label(id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(label) = cache.get::<Label>(&key).await {
-                return Ok(Some(label));
-            }
+        if let Some(cache) = &self.cache
+            && let Some(label) = cache.get::<Label>(&key).await
+        {
+            return Ok(Some(label));
         }
 
         let label = sqlx::query_as::<_, Label>("SELECT * FROM labels WHERE id = $1")

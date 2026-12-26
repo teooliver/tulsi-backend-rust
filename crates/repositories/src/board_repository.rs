@@ -17,10 +17,10 @@ impl BoardRepository {
     }
 
     pub async fn find_all(&self) -> Result<Vec<Board>, sqlx::Error> {
-        if let Some(cache) = &self.cache {
-            if let Some(boards) = cache.get::<Vec<Board>>(keys::BOARDS_ALL).await {
-                return Ok(boards);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(boards) = cache.get::<Vec<Board>>(keys::BOARDS_ALL).await
+        {
+            return Ok(boards);
         }
 
         let boards = sqlx::query_as::<_, Board>("SELECT * FROM boards ORDER BY created_at DESC")
@@ -37,10 +37,10 @@ impl BoardRepository {
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Board>, sqlx::Error> {
         let key = keys::board(id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(board) = cache.get::<Board>(&key).await {
-                return Ok(Some(board));
-            }
+        if let Some(cache) = &self.cache
+            && let Some(board) = cache.get::<Board>(&key).await
+        {
+            return Ok(Some(board));
         }
 
         let board = sqlx::query_as::<_, Board>("SELECT * FROM boards WHERE id = $1")

@@ -149,8 +149,10 @@ so the repo keeps no Railway config for now.
    branches", and new commits only deploy through **Check for updates**
    (seen on the first deploy, 2026-12-13).
 2. **Deploys:** pushing to the connected branch deploys it. Turn on **Wait for
-   CI** if a GitHub Actions workflow runs on that branch; deploys then wait for
-   it and are skipped if it fails.
+   CI**: deploys then wait for the GitHub Actions workflows that run on that
+   branch, and are skipped if one fails. Two run on pushes to `main`: `fmt`
+   (formatting) and `test` (clippy with warnings as errors, and every test
+   against the docker compose Postgres and Redis).
    ([GitHub autodeploys](https://docs.railway.com/guides/github-autodeploys))
 3. **Variables** (service → Variables):
    - `DATABASE_URL`: Neon direct URL with `?sslmode=verify-full`

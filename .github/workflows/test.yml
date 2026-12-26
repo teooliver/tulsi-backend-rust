@@ -1,0 +1,41 @@
+# Runs clippy and every test on pull requests and pushes to main. Railway's
+# "Wait for CI" holds a deploy until this passes (docs/deployment.md).
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its running check. Runs on main always
+# finish, since a deploy may be waiting for them.
+concurrency:
+  group: test-${{ github.ref }}-${{ github.event_name == 'pull_request' || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # Compose rather than `services:`: db-test needs the certificates from the
+      # `certs` service, and `services:` start before the repo is checked out.
+      - name: Start Postgres and Redis
+        run: docker compose up -d db-test redis
+      # rustup reads rust-toolchain.toml, so this installs the pinned version with clippy.
+      - run: rustup toolchain install
+      # Pinned to a commit because it is a third-party action.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Checked over TCP: while Postgres sets up a new database it runs a
+      # temporary server that only listens on a socket.
+      - name: Wait for Postgres
+        run: timeout 60 sh -c 'until docker compose exec -T db-test pg_isready -h 127.0.0.1; do sleep 1; done'
+      - run: cargo test --workspace
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs

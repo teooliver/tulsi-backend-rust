@@ -17,7 +17,7 @@ make seed-neon                             # seed that Neon branch
 cargo run -p seed                          # populate dev DB with fake data; log in as seed@example.com / password123
 
 cargo build --workspace
-cargo clippy --workspace --all-targets     # lints configured in [workspace.lints]
+cargo clippy --workspace --all-targets -- -D warnings  # as CI runs it; lints configured in [workspace.lints]
 cargo fmt --all
 
 cargo test --workspace                     # needs db-test on 5433 and redis on 6379

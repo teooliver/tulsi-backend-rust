@@ -21,10 +21,10 @@ impl SavedViewRepository {
     pub async fn find_all_by_owner(&self, owner_id: Uuid) -> Result<Vec<SavedView>, sqlx::Error> {
         let key = keys::owner_saved_views(owner_id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(saved_views) = cache.get::<Vec<SavedView>>(&key).await {
-                return Ok(saved_views);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(saved_views) = cache.get::<Vec<SavedView>>(&key).await
+        {
+            return Ok(saved_views);
         }
 
         let saved_views = sqlx::query_as::<_, SavedView>(
@@ -48,12 +48,11 @@ impl SavedViewRepository {
     ) -> Result<Option<SavedView>, sqlx::Error> {
         let key = keys::saved_view(id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(saved_view) = cache.get::<SavedView>(&key).await {
-                if saved_view.owner_id == owner_id {
-                    return Ok(Some(saved_view));
-                }
-            }
+        if let Some(cache) = &self.cache
+            && let Some(saved_view) = cache.get::<SavedView>(&key).await
+            && saved_view.owner_id == owner_id
+        {
+            return Ok(Some(saved_view));
         }
 
         let saved_view = sqlx::query_as::<_, SavedView>(
@@ -157,57 +156,57 @@ impl SavedViewRepository {
         let mut qb: QueryBuilder<Postgres> =
             QueryBuilder::new("SELECT * FROM tasks WHERE deleted_at IS NULL");
 
-        if let Some(ids) = &filters.assigned_to {
-            if !ids.is_empty() {
-                qb.push(" AND assigned_to = ANY(");
-                qb.push_bind(ids.as_slice());
-                qb.push(")");
-            }
+        if let Some(ids) = &filters.assigned_to
+            && !ids.is_empty()
+        {
+            qb.push(" AND assigned_to = ANY(");
+            qb.push_bind(ids.as_slice());
+            qb.push(")");
         }
 
-        if let Some(ids) = &filters.author {
-            if !ids.is_empty() {
-                qb.push(" AND author = ANY(");
-                qb.push_bind(ids.as_slice());
-                qb.push(")");
-            }
+        if let Some(ids) = &filters.author
+            && !ids.is_empty()
+        {
+            qb.push(" AND author = ANY(");
+            qb.push_bind(ids.as_slice());
+            qb.push(")");
         }
 
-        if let Some(ids) = &filters.project_id {
-            if !ids.is_empty() {
-                qb.push(" AND project_id = ANY(");
-                qb.push_bind(ids.as_slice());
-                qb.push(")");
-            }
+        if let Some(ids) = &filters.project_id
+            && !ids.is_empty()
+        {
+            qb.push(" AND project_id = ANY(");
+            qb.push_bind(ids.as_slice());
+            qb.push(")");
         }
 
-        if let Some(ids) = &filters.column_id {
-            if !ids.is_empty() {
-                qb.push(" AND column_id = ANY(");
-                qb.push_bind(ids.as_slice());
-                qb.push(")");
-            }
+        if let Some(ids) = &filters.column_id
+            && !ids.is_empty()
+        {
+            qb.push(" AND column_id = ANY(");
+            qb.push_bind(ids.as_slice());
+            qb.push(")");
         }
 
-        if let Some(ids) = &filters.label_id {
-            if !ids.is_empty() {
-                qb.push(" AND id IN (SELECT task_id FROM task_labels WHERE label_id = ANY(");
-                qb.push_bind(ids.as_slice());
-                qb.push("))");
-            }
+        if let Some(ids) = &filters.label_id
+            && !ids.is_empty()
+        {
+            qb.push(" AND id IN (SELECT task_id FROM task_labels WHERE label_id = ANY(");
+            qb.push_bind(ids.as_slice());
+            qb.push("))");
         }
 
-        if let Some(estimates) = &filters.estimate {
-            if !estimates.is_empty() {
-                let points: Vec<f64> = estimates.iter().flatten().map(|e| e.points()).collect();
-                qb.push(" AND (estimate = ANY(");
-                qb.push_bind(points);
-                qb.push(")");
-                if estimates.contains(&None) {
-                    qb.push(" OR estimate IS NULL");
-                }
-                qb.push(")");
+        if let Some(estimates) = &filters.estimate
+            && !estimates.is_empty()
+        {
+            let points: Vec<f64> = estimates.iter().flatten().map(|e| e.points()).collect();
+            qb.push(" AND (estimate = ANY(");
+            qb.push_bind(points);
+            qb.push(")");
+            if estimates.contains(&None) {
+                qb.push(" OR estimate IS NULL");
             }
+            qb.push(")");
         }
 
         if let Some(after) = filters.created_after {

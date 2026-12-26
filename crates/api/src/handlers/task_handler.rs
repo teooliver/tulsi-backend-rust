@@ -29,7 +29,7 @@ pub async fn list_tasks(
 ) -> Result<impl IntoResponse, StatusCode> {
     repo.find_all()
         .await
-        .map(|tasks| Json(tasks))
+        .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
@@ -166,8 +166,8 @@ async fn record_task_changes(
     old_task: &Task,
     new_task: &Task,
 ) {
-    if old_task.title != new_task.title {
-        if let Err(e) = history_repo
+    if old_task.title != new_task.title
+        && let Err(e) = history_repo
             .record(
                 task_id,
                 user_id,
@@ -176,12 +176,11 @@ async fn record_task_changes(
                 Some(new_task.title.clone()),
             )
             .await
-        {
-            tracing::warn!("Failed to record title change history: {e}");
-        }
+    {
+        tracing::warn!("Failed to record title change history: {e}");
     }
-    if old_task.description != new_task.description {
-        if let Err(e) = history_repo
+    if old_task.description != new_task.description
+        && let Err(e) = history_repo
             .record(
                 task_id,
                 user_id,
@@ -190,12 +189,11 @@ async fn record_task_changes(
                 Some(new_task.description.clone()),
             )
             .await
-        {
-            tracing::warn!("Failed to record description change history: {e}");
-        }
+    {
+        tracing::warn!("Failed to record description change history: {e}");
     }
-    if old_task.column_id != new_task.column_id {
-        if let Err(e) = history_repo
+    if old_task.column_id != new_task.column_id
+        && let Err(e) = history_repo
             .record(
                 task_id,
                 user_id,
@@ -204,12 +202,11 @@ async fn record_task_changes(
                 new_task.column_id.map(|u| u.to_string()),
             )
             .await
-        {
-            tracing::warn!("Failed to record column change history: {e}");
-        }
+    {
+        tracing::warn!("Failed to record column change history: {e}");
     }
-    if old_task.assigned_to != new_task.assigned_to {
-        if let Err(e) = history_repo
+    if old_task.assigned_to != new_task.assigned_to
+        && let Err(e) = history_repo
             .record(
                 task_id,
                 user_id,
@@ -218,12 +215,11 @@ async fn record_task_changes(
                 new_task.assigned_to.map(|u| u.to_string()),
             )
             .await
-        {
-            tracing::warn!("Failed to record assignment change history: {e}");
-        }
+    {
+        tracing::warn!("Failed to record assignment change history: {e}");
     }
-    if old_task.estimate != new_task.estimate {
-        if let Err(e) = history_repo
+    if old_task.estimate != new_task.estimate
+        && let Err(e) = history_repo
             .record(
                 task_id,
                 user_id,
@@ -232,12 +228,11 @@ async fn record_task_changes(
                 new_task.estimate.map(|e| e.to_string()),
             )
             .await
-        {
-            tracing::warn!("Failed to record estimate change history: {e}");
-        }
+    {
+        tracing::warn!("Failed to record estimate change history: {e}");
     }
-    if old_task.project_id != new_task.project_id {
-        if let Err(e) = history_repo
+    if old_task.project_id != new_task.project_id
+        && let Err(e) = history_repo
             .record(
                 task_id,
                 user_id,
@@ -246,9 +241,8 @@ async fn record_task_changes(
                 new_task.project_id.map(|u| u.to_string()),
             )
             .await
-        {
-            tracing::warn!("Failed to record project change history: {e}");
-        }
+    {
+        tracing::warn!("Failed to record project change history: {e}");
     }
 }
 
