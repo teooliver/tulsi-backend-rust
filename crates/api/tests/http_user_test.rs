@@ -77,6 +77,8 @@ async fn update_user_returns_200() {
 
     let response = server
         .put(&format!("/users/{id}"))
+        .clear_headers()
+        .authorization_bearer(common::mint_token(id.parse().unwrap()))
         .json(&json!({"name": "Alice Updated"}))
         .await;
 
@@ -95,6 +97,8 @@ async fn update_user_partial_fields() {
 
     let response = server
         .put(&format!("/users/{id}"))
+        .clear_headers()
+        .authorization_bearer(common::mint_token(id.parse().unwrap()))
         .json(&json!({"email": "newemail@test.com"}))
         .await;
 
@@ -111,6 +115,8 @@ async fn update_user_not_found_returns_404() {
 
     let response = server
         .put(&format!("/users/{id}"))
+        .clear_headers()
+        .authorization_bearer(common::mint_token(id))
         .json(&json!({"name": "Nope"}))
         .await;
 
@@ -124,7 +130,11 @@ async fn delete_user_returns_204() {
     let created = common::register_user(&server, "Alice", "alice@test.com").await;
     let id = created["id"].as_str().unwrap();
 
-    let response = server.delete(&format!("/users/{id}")).await;
+    let response = server
+        .delete(&format!("/users/{id}"))
+        .clear_headers()
+        .authorization_bearer(common::mint_token(id.parse().unwrap()))
+        .await;
 
     response.assert_status(StatusCode::NO_CONTENT);
 
@@ -139,7 +149,11 @@ async fn delete_user_not_found_returns_404() {
     let server = setup().await;
     let id = Uuid::new_v4();
 
-    let response = server.delete(&format!("/users/{id}")).await;
+    let response = server
+        .delete(&format!("/users/{id}"))
+        .clear_headers()
+        .authorization_bearer(common::mint_token(id))
+        .await;
 
     response.assert_status(StatusCode::NOT_FOUND);
 }
@@ -200,7 +214,7 @@ async fn deleting_a_user_keeps_their_task_history() {
     // No default auth header: each request says which user is acting.
     let server = TestServer::new(common::setup_test_app().await);
     let alice = common::auth_token(&server).await;
-    let admin = common::auth_token(&server).await;
+    let bob = common::auth_token(&server).await;
     let project: serde_json::Value = server
         .post("/projects")
         .authorization_bearer(&alice)
@@ -233,13 +247,13 @@ async fn deleting_a_user_keeps_their_task_history() {
 
     server
         .delete(&format!("/users/{alice_id}"))
-        .authorization_bearer(&admin)
+        .authorization_bearer(&alice)
         .await
         .assert_status(StatusCode::NO_CONTENT);
 
     let history: Vec<serde_json::Value> = server
         .get(&format!("/tasks/{task_id}/history"))
-        .authorization_bearer(&admin)
+        .authorization_bearer(&bob)
         .await
         .json();
     assert_eq!(history.len(), 2);
@@ -247,8 +261,31 @@ async fn deleting_a_user_keeps_their_task_history() {
     // The task survives too, with its Author cleared.
     let task: serde_json::Value = server
         .get(&format!("/tasks/{task_id}"))
-        .authorization_bearer(&admin)
+        .authorization_bearer(&bob)
         .await
         .json();
     assert!(task["author"].is_null());
+}
+
+#[tokio::test]
+async fn a_user_cannot_update_or_delete_another_user() {
+    let server = setup().await;
+    let bob = common::register_user(&server, "Bob", "bob@test.com").await;
+    let bob_id = bob["id"].as_str().unwrap().to_string();
+
+    // The same answer whether or not the other User exists.
+    for id in [bob_id.clone(), Uuid::new_v4().to_string()] {
+        server
+            .put(&format!("/users/{id}"))
+            .json(&json!({"email": "taken-over@test.com"}))
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        server
+            .delete(&format!("/users/{id}"))
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+    }
+
+    let bob: serde_json::Value = server.get(&format!("/users/{bob_id}")).await.json();
+    assert_eq!(bob["email"], "bob@test.com");
 }

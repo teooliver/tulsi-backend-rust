@@ -105,7 +105,7 @@ Protected (require `Authorization: Bearer <jwt>`):
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET / GET / PUT / DELETE | `/users`, `/users/{id}` | List / read / update / delete users (no create — users are created only via `POST /auth/register`) |
+| GET / GET / PUT / DELETE | `/users`, `/users/{id}` | List / read / update / delete users (no create — users are created only via `POST /auth/register`). Users can only update or delete themselves; anyone else gets `403` |
 | GET | `/users/{id}/tasks` | List tasks assigned to a user |
 | GET / POST / GET / PUT / DELETE | `/projects`, `/projects/{id}` | Project CRUD |
 | GET | `/projects/{id}/tasks` | One page of a project's tasks, newest first, as `{ tasks, total }` (`?limit=` default 20, capped at 100; `?offset=` default 0; `?q=` keeps only tasks whose title or Task Reference contains it, ignoring case; `?board_id=` keeps only tasks in a Column of that Board and `?column_id=` only those in that Column, and all given must match; `400` when negative, `limit=0` or an id isn't a UUID), each with `column_name`, `board_id` and `board_name` (`null` when in no Column); not cached |
