@@ -51,8 +51,7 @@ async fn main() {
     };
     tracing::info!("Connected to Postgres at {postgres_target}");
 
-    sqlx::migrate!("../../migrations")
-        .run(&pool)
+    api::run_migrations(&pool)
         .await
         .expect("Failed to run migrations");
 

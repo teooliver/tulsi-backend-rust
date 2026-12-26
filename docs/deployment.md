@@ -192,6 +192,34 @@ the cleaner place, but it needs a binary mode that only migrates and exits,
 which the server doesn't have yet.
 ([pre-deploy](https://docs.railway.com/deployments/pre-deploy-command))
 
+### Rollback
+
+A rollback brings back older code. The database keeps its newer schema, which
+is safe as long as every migration follows
+[ADR 0008](adr/0008-rollbacks-run-older-code-on-the-newer-schema.md).
+
+1. **Small bug, Tulsi still works:** don't roll back. Fix it and release again.
+2. **Tulsi is broken:** in Railway, open the `production` environment, find the
+   last good deployment under Deployments, and choose **Rollback** in its
+   three-dot menu. It reuses that deployment's image and variables, so there is
+   no build to wait for. Railway only offers it while it still keeps the image.
+   Then fix the problem and release again.
+   ([deployment actions](https://docs.railway.com/deployments/deployment-actions))
+3. **Data was damaged:** roll back the code first, so it stops. Then restore the
+   data from Neon, from an earlier point in time or from a branch made before
+   the release. **This loses everything Users wrote after that point**, so if
+   only some rows are damaged, copy those from the restored branch instead.
+
+- Go back one release at a time. Across several, check each migration between
+  them against the ADR.
+- Deployments from before ADR 0008 can't start on a database with newer
+  migrations, so they are only safe if no migration ran since.
+- If a deploy fails its health check after its migrations ran, the old version
+  keeps serving but may answer `500`. Restart it in Railway.
+
+Once the release workflow exists (TUL-042), releasing the previous tag again is
+the usual way to do step 2.
+
 ### Health check
 
 Railway runs the health check only while a deploy goes live, not afterwards, so
