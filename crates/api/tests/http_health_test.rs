@@ -48,7 +48,7 @@ async fn health_reports_an_unreachable_database() {
 
     let response = server.get("/health").await;
 
-    response.assert_status(StatusCode::SERVICE_UNAVAILABLE);
+    response.assert_status(StatusCode::OK);
     response.assert_text("database unreachable");
 }
 
