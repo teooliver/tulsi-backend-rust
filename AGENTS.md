@@ -50,8 +50,8 @@ dev/postgres/                        # make-certs.sh (local CA + server cert int
 dev/neon-database-url.sh             # Neon DATABASE_URL from .env.local (direct, verify-full)
 Makefile                             # dev shortcuts: hooks, up, run, seed-local, run-neon, seed-neon
 .githooks/pre-commit                 # rejects unformatted code; enable with `make hooks`
-.github/workflows/fmt.yml            # CI: cargo fmt --all --check on pushes to main and PRs
-.github/workflows/test.yml           # CI: clippy (warnings fail) and all tests, on pushes to main and PRs
+.github/workflows/ci.yml             # Formatting, clippy (warnings fail) and all tests; on PRs and before every deploy
+.github/workflows/deploy-staging.yml # Pushes to main: ci.yml, then deploy to Railway staging
 ```
 
 Dependency direction is acyclic: `models`/`auth`/`cache`/`observability` are
@@ -208,7 +208,7 @@ Integration tests live under `crates/api/tests/` and use the dedicated `db-test`
 cargo test --workspace
 ```
 
-The `test` workflow (`.github/workflows/test.yml`) runs `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` on every pull request and push to `main`, against `db-test` and `redis` from `docker-compose.yml`. Any clippy warning fails it, so run both commands before pushing.
+The `ci` workflow (`.github/workflows/ci.yml`) runs `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` on every pull request, and before every deploy, against `db-test` and `redis` from `docker-compose.yml`. Any clippy warning fails it, so run all three before pushing.
 
 ## Guidelines for AI Agents
 
@@ -221,7 +221,7 @@ The `test` workflow (`.github/workflows/test.yml`) runs `cargo clippy --workspac
 - **Postgres and Redis run in Docker.** Any new infrastructure dependencies should be added to `docker-compose.yml`.
 - **Do not use `sqlx::query!` macros** (compile-time checked queries). Use `sqlx::query_as` or `sqlx::query` — there is no build-time database connection configured.
 - **Never edit a migration that has already been committed.** Add a new numbered migration file to evolve the schema. `sqlx::migrate!` validates checksums against `_sqlx_migrations`.
-- **Formatting:** run `cargo fmt --all` before every commit. The code uses rustfmt's default style (there is no `rustfmt.toml`); the pre-commit hook and the `fmt` CI workflow reject anything else.
+- **Formatting:** run `cargo fmt --all` before every commit. The code uses rustfmt's default style (there is no `rustfmt.toml`); the pre-commit hook and the `ci` workflow reject anything else.
 - **Naming:** files use `snake_case`. Structs use `PascalCase`. Follow the existing `<resource>_repository.rs`, `<resource>_handler.rs`, `<resource>_routes.rs` pattern.
 - **Error handling:** Repositories return `Result<T, sqlx::Error>`. Handlers map errors to appropriate `StatusCode` values.
 - **OpenAPI:** new handlers must be annotated with `#[utoipa::path(...)]` and registered in `crates/api/src/lib.rs::ApiDoc`.

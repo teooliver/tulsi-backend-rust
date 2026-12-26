@@ -1,0 +1,42 @@
+# Every push to main: run the checks, then deploy that commit to Railway's
+# staging environment (https://api-staging.tulsi.work). Railway's own automatic
+# deploys are off; see "Deploys" in docs/deployment.md.
+name: deploy-staging
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One run at a time, so an older commit can't be deployed over a newer one. If
+# several pushes wait, only the newest runs.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: https://api-staging.tulsi.work
+    steps:
+      - uses: actions/checkout@v7
+      # Installed in its own step, so the install scripts never see the token.
+      - run: npm install --global @railway/cli@5.91.2
+      # Uploads the code; Railway builds the Dockerfile. The command waits for the
+      # deployment and fails if it doesn't become healthy. The token only works
+      # for the staging environment, which is what selects it.
+      - name: Deploy to Railway
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up --ci --message "main ${GITHUB_SHA::7}"
+      - name: Check that the API answers
+        run: curl --fail --silent --show-error --retry 5 --retry-all-errors https://api-staging.tulsi.work/health

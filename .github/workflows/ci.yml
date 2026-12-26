@@ -1,24 +1,31 @@
-# Runs clippy and every test on pull requests and pushes to main. Railway's
-# "Wait for CI" holds a deploy until this passes (docs/deployment.md).
-name: test
+# Formatting, clippy and every test. Runs on pull requests, and is called by the
+# workflows that deploy, so nothing is deployed without passing it.
+name: ci
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
-# A new push to a pull request replaces its running check. Runs on main always
-# finish, since a deploy may be waiting for them.
-concurrency:
-  group: test-${{ github.ref }}-${{ github.event_name == 'pull_request' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # rustup reads rust-toolchain.toml, so this installs the pinned version with rustfmt.
+      - run: rustup toolchain install
+      # The same check runs locally in .githooks/pre-commit.
+      - run: cargo fmt --all --check
+
   test:
     runs-on: ubuntu-latest
+    # A new push to a pull request replaces its running tests. Runs that lead to
+    # a deploy each get their own group, so they are never cancelled here.
+    concurrency:
+      group: test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
