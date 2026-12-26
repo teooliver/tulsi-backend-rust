@@ -33,10 +33,11 @@ jobs:
       - run: npm install --global @railway/cli@5.91.2
       # Uploads the code; Railway builds the Dockerfile. The command waits for the
       # deployment and fails if it doesn't become healthy. The token only works
-      # for the staging environment, which is what selects it.
+      # for the staging environment, which is what selects it. The service has to be
+      # named: without a terminal to ask in, the CLI never picks one by itself.
       - name: Deploy to Railway
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-        run: railway up --ci --message "main ${GITHUB_SHA::7}"
+        run: railway up --ci --service tulsi-backend-rust --message "main ${GITHUB_SHA::7}"
       - name: Check that the API answers
         run: curl --fail --silent --show-error --retry 5 --retry-all-errors https://api-staging.tulsi.work/health
