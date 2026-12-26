@@ -406,6 +406,8 @@ async fn deleting_a_user_clears_them_from_cached_tasks() {
 
     server
         .delete(&format!("/users/{}", f.user_a))
+        .clear_headers()
+        .authorization_bearer(common::mint_token(f.user_a.parse().unwrap()))
         .await
         .assert_status(StatusCode::NO_CONTENT);
 

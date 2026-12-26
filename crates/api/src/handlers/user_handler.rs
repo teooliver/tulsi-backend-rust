@@ -8,6 +8,7 @@ use axum::{
 };
 use uuid::Uuid;
 
+use auth::AuthUser;
 use models::task::Task;
 use models::user::{UpdateUser, User};
 use repositories::user_repository::UserRepository;
@@ -59,6 +60,7 @@ pub async fn get_user(
     request_body = UpdateUser,
     responses(
         (status = 200, description = "User updated", body = User),
+        (status = 403, description = "Users can only update themselves"),
         (status = 404, description = "User not found"),
         (status = 422, description = "`null` for a field that can't be empty"),
         (status = 500, description = "Internal server error")
@@ -66,10 +68,15 @@ pub async fn get_user(
     tag = "Users"
 )]
 pub async fn update_user(
+    auth_user: AuthUser,
     State(repo): State<Arc<UserRepository>>,
     Path(id): Path<Uuid>,
     Json(input): Json<UpdateUser>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    if auth_user.user_id != id {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
     match repo.update(id, input).await {
         Ok(Some(user)) => Ok(Json(user)),
         Ok(None) => Err(StatusCode::NOT_FOUND),
@@ -83,15 +90,21 @@ pub async fn update_user(
     params(("id" = Uuid, Path, description = "User ID")),
     responses(
         (status = 204, description = "User deleted"),
+        (status = 403, description = "Users can only delete themselves"),
         (status = 404, description = "User not found"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Users"
 )]
 pub async fn delete_user(
+    auth_user: AuthUser,
     State(repo): State<Arc<UserRepository>>,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    if auth_user.user_id != id {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
     match repo.delete(id).await {
         Ok(true) => Ok(StatusCode::NO_CONTENT),
         Ok(false) => Err(StatusCode::NOT_FOUND),

@@ -155,6 +155,8 @@ async fn delete_user_nullifies_task_assignment() {
     // Delete user
     server
         .delete(&format!("/users/{user_id}"))
+        .clear_headers()
+        .authorization_bearer(common::mint_token(user_id.parse().unwrap()))
         .await
         .assert_status(StatusCode::NO_CONTENT);
 

@@ -202,11 +202,11 @@ async fn deleting_a_user_invalidates_their_refresh_tokens() {
     let server = setup().await;
     let alice = common::register_user(&server, "Alice", "alice@test.com").await;
     let (_, cookie) = login(&server, "alice@test.com").await;
-    let admin = common::auth_token(&server).await;
+    let alice_id = alice["id"].as_str().unwrap();
 
     server
-        .delete(&format!("/users/{}", alice["id"].as_str().unwrap()))
-        .authorization_bearer(&admin)
+        .delete(&format!("/users/{alice_id}"))
+        .authorization_bearer(common::mint_token(alice_id.parse().unwrap()))
         .await
         .assert_status(StatusCode::NO_CONTENT);
 
