@@ -47,10 +47,10 @@ impl ProjectRepository {
     }
 
     pub async fn find_all(&self) -> Result<Vec<Project>, sqlx::Error> {
-        if let Some(cache) = &self.cache {
-            if let Some(projects) = cache.get::<Vec<Project>>(keys::PROJECTS_ALL).await {
-                return Ok(projects);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(projects) = cache.get::<Vec<Project>>(keys::PROJECTS_ALL).await
+        {
+            return Ok(projects);
         }
 
         let projects =
@@ -68,10 +68,10 @@ impl ProjectRepository {
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Project>, sqlx::Error> {
         let key = keys::project(id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(project) = cache.get::<Project>(&key).await {
-                return Ok(Some(project));
-            }
+        if let Some(cache) = &self.cache
+            && let Some(project) = cache.get::<Project>(&key).await
+        {
+            return Ok(Some(project));
         }
 
         let project = sqlx::query_as::<_, Project>("SELECT * FROM projects WHERE id = $1")

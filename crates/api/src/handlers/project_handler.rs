@@ -36,7 +36,7 @@ pub async fn list_projects(
 ) -> Result<impl IntoResponse, StatusCode> {
     repo.find_all()
         .await
-        .map(|projects| Json(projects))
+        .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
@@ -183,7 +183,7 @@ pub async fn list_project_tasks(
         Ok(Some(_)) => repo
             .find_tasks(id, matching, limit, offset)
             .await
-            .map(|page| Json(page))
+            .map(Json)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),
         Ok(None) => Err(StatusCode::NOT_FOUND),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),

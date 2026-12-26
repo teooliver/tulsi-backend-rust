@@ -41,6 +41,6 @@ pub async fn get_task_history(
     };
 
     history
-        .map(|h| Json(h))
+        .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }

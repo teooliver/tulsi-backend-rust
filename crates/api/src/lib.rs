@@ -246,7 +246,7 @@ pub fn build_app(
         .layer(middleware::from_fn(require_auth))
         .layer(Extension(task_history_repo));
 
-    let all_routes = Router::new()
+    Router::new()
         .merge(public_routes)
         .merge(protected_routes)
         .layer(Extension(jwt_secret))
@@ -254,7 +254,5 @@ pub fn build_app(
         .layer(Extension(cookie_settings))
         .layer(Extension(registration))
         .layer(middleware::from_fn(track_http_metrics))
-        .layer(TraceLayer::new_for_http());
-
-    all_routes
+        .layer(TraceLayer::new_for_http())
 }

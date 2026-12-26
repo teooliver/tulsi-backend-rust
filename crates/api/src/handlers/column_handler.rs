@@ -31,7 +31,7 @@ pub async fn list_board_columns(
 ) -> Result<impl IntoResponse, StatusCode> {
     repo.find_by_board_id(board_id)
         .await
-        .map(|columns| Json(columns))
+        .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
@@ -157,7 +157,7 @@ pub async fn list_column_tasks(
         Ok(Some(_)) => repo
             .find_tasks(column_id)
             .await
-            .map(|tasks| Json(tasks))
+            .map(Json)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR),
         Ok(None) => Err(StatusCode::NOT_FOUND),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
@@ -199,8 +199,8 @@ pub async fn move_task_to_column(
         }) => {
             // Only a Move to another Column is recorded; a new Position
             // within the same Column isn't.
-            if old_column_id != task.column_id {
-                if let Err(e) = history_repo
+            if old_column_id != task.column_id
+                && let Err(e) = history_repo
                     .record(
                         task_id,
                         auth_user.user_id,
@@ -209,9 +209,8 @@ pub async fn move_task_to_column(
                         task.column_id.map(|u| u.to_string()),
                     )
                     .await
-                {
-                    tracing::warn!("Failed to record column change history: {e}");
-                }
+            {
+                tracing::warn!("Failed to record column change history: {e}");
             }
             Ok(Json(task))
         }

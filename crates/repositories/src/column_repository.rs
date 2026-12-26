@@ -21,10 +21,10 @@ impl ColumnRepository {
     pub async fn find_by_board_id(&self, board_id: Uuid) -> Result<Vec<Column>, sqlx::Error> {
         let key = keys::board_columns(board_id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(columns) = cache.get::<Vec<Column>>(&key).await {
-                return Ok(columns);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(columns) = cache.get::<Vec<Column>>(&key).await
+        {
+            return Ok(columns);
         }
 
         let columns = sqlx::query_as::<_, Column>(
@@ -44,10 +44,10 @@ impl ColumnRepository {
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<Column>, sqlx::Error> {
         let key = keys::column(id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(column) = cache.get::<Column>(&key).await {
-                return Ok(Some(column));
-            }
+        if let Some(cache) = &self.cache
+            && let Some(column) = cache.get::<Column>(&key).await
+        {
+            return Ok(Some(column));
         }
 
         let column = sqlx::query_as::<_, Column>("SELECT * FROM columns WHERE id = $1")
@@ -163,10 +163,10 @@ impl ColumnRepository {
     pub async fn find_tasks(&self, column_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {
         let key = keys::column_tasks(column_id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(tasks) = cache.get::<Vec<Task>>(&key).await {
-                return Ok(tasks);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(tasks) = cache.get::<Vec<Task>>(&key).await
+        {
+            return Ok(tasks);
         }
 
         let tasks = sqlx::query_as::<_, Task>(

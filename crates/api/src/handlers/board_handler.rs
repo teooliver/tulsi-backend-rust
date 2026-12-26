@@ -25,7 +25,7 @@ pub async fn list_boards(
 ) -> Result<impl IntoResponse, StatusCode> {
     repo.find_all()
         .await
-        .map(|boards| Json(boards))
+        .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 

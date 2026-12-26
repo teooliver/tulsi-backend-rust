@@ -18,10 +18,10 @@ impl UserRepository {
     }
 
     pub async fn find_all(&self) -> Result<Vec<User>, sqlx::Error> {
-        if let Some(cache) = &self.cache {
-            if let Some(users) = cache.get::<Vec<User>>(keys::USERS_ALL).await {
-                return Ok(users);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(users) = cache.get::<Vec<User>>(keys::USERS_ALL).await
+        {
+            return Ok(users);
         }
 
         let users = sqlx::query_as::<_, User>("SELECT * FROM users ORDER BY created_at DESC")
@@ -38,10 +38,10 @@ impl UserRepository {
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, sqlx::Error> {
         let key = keys::user(id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(user) = cache.get::<User>(&key).await {
-                return Ok(Some(user));
-            }
+        if let Some(cache) = &self.cache
+            && let Some(user) = cache.get::<User>(&key).await
+        {
+            return Ok(Some(user));
         }
 
         let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
@@ -160,10 +160,10 @@ impl UserRepository {
     pub async fn find_tasks(&self, user_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {
         let key = keys::user_tasks(user_id);
 
-        if let Some(cache) = &self.cache {
-            if let Some(tasks) = cache.get::<Vec<Task>>(&key).await {
-                return Ok(tasks);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(tasks) = cache.get::<Vec<Task>>(&key).await
+        {
+            return Ok(tasks);
         }
 
         let tasks = sqlx::query_as::<_, Task>(
