@@ -51,6 +51,7 @@ dev/neon-database-url.sh             # Neon DATABASE_URL from .env.local (direct
 Makefile                             # dev shortcuts: hooks, up, run, seed-local, run-neon, seed-neon
 .githooks/pre-commit                 # rejects unformatted code; enable with `make hooks`
 .github/workflows/fmt.yml            # CI: cargo fmt --all --check on pushes to main and PRs
+.github/workflows/test.yml           # CI: clippy (warnings fail) and all tests, on pushes to main and PRs
 ```
 
 Dependency direction is acyclic: `models`/`auth`/`cache`/`observability` are
@@ -206,6 +207,8 @@ Integration tests live under `crates/api/tests/` and use the dedicated `db-test`
 ```sh
 cargo test --workspace
 ```
+
+The `test` workflow (`.github/workflows/test.yml`) runs `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` on every pull request and push to `main`, against `db-test` and `redis` from `docker-compose.yml`. Any clippy warning fails it, so run both commands before pushing.
 
 ## Guidelines for AI Agents
 
