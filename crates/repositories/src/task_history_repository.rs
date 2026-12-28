@@ -3,6 +3,8 @@ use uuid::Uuid;
 
 use models::task_history::{TaskEventType, TaskHistory};
 
+use crate::row_columns::TASK_HISTORY_COLUMNS;
+
 pub struct TaskHistoryRepository {
     pool: PgPool,
 }
@@ -20,10 +22,10 @@ impl TaskHistoryRepository {
         old_value: Option<String>,
         new_value: Option<String>,
     ) -> Result<TaskHistory, sqlx::Error> {
-        sqlx::query_as::<_, TaskHistory>(
+        sqlx::query_as::<_, TaskHistory>(&format!(
             "INSERT INTO task_history (task_id, user_id, event_type, old_value, new_value)
-             VALUES ($1, $2, $3, $4, $5) RETURNING *",
-        )
+             VALUES ($1, $2, $3, $4, $5) RETURNING {TASK_HISTORY_COLUMNS}"
+        ))
         .bind(task_id)
         .bind(user_id)
         .bind(&event_type)
@@ -39,12 +41,12 @@ impl TaskHistoryRepository {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<TaskHistory>, sqlx::Error> {
-        sqlx::query_as::<_, TaskHistory>(
-            "SELECT * FROM task_history
+        sqlx::query_as::<_, TaskHistory>(&format!(
+            "SELECT {TASK_HISTORY_COLUMNS} FROM task_history
              WHERE task_id = $1
              ORDER BY created_at DESC
-             LIMIT $2 OFFSET $3",
-        )
+             LIMIT $2 OFFSET $3"
+        ))
         .bind(task_id)
         .bind(limit)
         .bind(offset)
@@ -59,12 +61,12 @@ impl TaskHistoryRepository {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<TaskHistory>, sqlx::Error> {
-        sqlx::query_as::<_, TaskHistory>(
-            "SELECT * FROM task_history
+        sqlx::query_as::<_, TaskHistory>(&format!(
+            "SELECT {TASK_HISTORY_COLUMNS} FROM task_history
              WHERE task_id = $1 AND event_type = $2
              ORDER BY created_at DESC
-             LIMIT $3 OFFSET $4",
-        )
+             LIMIT $3 OFFSET $4"
+        ))
         .bind(task_id)
         .bind(&event_type)
         .bind(limit)

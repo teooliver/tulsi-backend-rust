@@ -6,6 +6,7 @@ use models::column::{Column, CreateColumn, UpdateColumn};
 use models::task::Task;
 
 use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::row_columns::{COLUMN_COLUMNS, TASK_COLUMNS};
 use crate::task_positions as positions;
 
 pub struct ColumnRepository {
@@ -27,9 +28,9 @@ impl ColumnRepository {
             return Ok(columns);
         }
 
-        let columns = sqlx::query_as::<_, Column>(
-            "SELECT * FROM columns WHERE board_id = $1 ORDER BY position ASC",
-        )
+        let columns = sqlx::query_as::<_, Column>(&format!(
+            "SELECT {COLUMN_COLUMNS} FROM columns WHERE board_id = $1 ORDER BY position ASC"
+        ))
         .bind(board_id)
         .fetch_all(&self.pool)
         .await?;
@@ -50,10 +51,12 @@ impl ColumnRepository {
             return Ok(Some(column));
         }
 
-        let column = sqlx::query_as::<_, Column>("SELECT * FROM columns WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let column = sqlx::query_as::<_, Column>(&format!(
+            "SELECT {COLUMN_COLUMNS} FROM columns WHERE id = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
 
         if let (Some(cache), Some(column)) = (&self.cache, &column) {
             cache.set(&key, column).await;
@@ -63,9 +66,11 @@ impl ColumnRepository {
     }
 
     pub async fn create(&self, board_id: Uuid, input: CreateColumn) -> Result<Column, sqlx::Error> {
-        let column = sqlx::query_as::<_, Column>(
-            "INSERT INTO columns (name, position, board_id) VALUES ($1, COALESCE($2, 0), $3) RETURNING *",
-        )
+        let column = sqlx::query_as::<_, Column>(&format!(
+            "INSERT INTO columns (name, position, board_id)
+             VALUES ($1, COALESCE($2, 0), $3)
+             RETURNING {COLUMN_COLUMNS}"
+        ))
         .bind(&input.name)
         .bind(input.position)
         .bind(board_id)
@@ -85,14 +90,14 @@ impl ColumnRepository {
         id: Uuid,
         input: UpdateColumn,
     ) -> Result<Option<Column>, sqlx::Error> {
-        let column = sqlx::query_as::<_, Column>(
+        let column = sqlx::query_as::<_, Column>(&format!(
             "UPDATE columns SET
                 name = COALESCE($2, name),
                 position = COALESCE($3, position),
                 updated_at = NOW()
             WHERE id = $1
-            RETURNING *",
-        )
+            RETURNING {COLUMN_COLUMNS}"
+        ))
         .bind(id)
         .bind(&input.name)
         .bind(input.position)
@@ -119,10 +124,12 @@ impl ColumnRepository {
         // Lock the column so no task moves into it before the delete; its
         // tasks get `column_id = NULL` (ON DELETE SET NULL), so their cache
         // keys must go too.
-        let column = sqlx::query_as::<_, Column>("SELECT * FROM columns WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
+        let column = sqlx::query_as::<_, Column>(&format!(
+            "SELECT {COLUMN_COLUMNS} FROM columns WHERE id = $1 FOR UPDATE"
+        ))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
 
         let Some(column) = column else {
             return Ok(false);
@@ -169,9 +176,11 @@ impl ColumnRepository {
             return Ok(tasks);
         }
 
-        let tasks = sqlx::query_as::<_, Task>(
-            "SELECT * FROM tasks WHERE column_id = $1 AND deleted_at IS NULL ORDER BY position ASC",
-        )
+        let tasks = sqlx::query_as::<_, Task>(&format!(
+            "SELECT {TASK_COLUMNS} FROM tasks
+             WHERE column_id = $1 AND deleted_at IS NULL
+             ORDER BY position ASC"
+        ))
         .bind(column_id)
         .fetch_all(&self.pool)
         .await?;
@@ -224,10 +233,12 @@ impl ColumnRepository {
                     None => positions::bottom(&mut tx, column_id).await? - 1,
                 };
                 positions::reorder(&mut tx, column_id, task_id, from, to).await?;
-                sqlx::query_as::<_, Task>("SELECT * FROM tasks WHERE id = $1")
-                    .bind(task_id)
-                    .fetch_one(&mut *tx)
-                    .await?
+                sqlx::query_as::<_, Task>(&format!(
+                    "SELECT {TASK_COLUMNS} FROM tasks WHERE id = $1"
+                ))
+                .bind(task_id)
+                .fetch_one(&mut *tx)
+                .await?
             }
             (old, from) => {
                 let to = match before {
@@ -238,11 +249,11 @@ impl ColumnRepository {
                     positions::close_gap(&mut tx, old, from).await?;
                 }
                 positions::open_gap(&mut tx, column_id, to).await?;
-                sqlx::query_as::<_, Task>(
+                sqlx::query_as::<_, Task>(&format!(
                     "UPDATE tasks SET column_id = $2, position = $3, updated_at = NOW()
                      WHERE id = $1
-                     RETURNING *",
-                )
+                     RETURNING {TASK_COLUMNS}"
+                ))
                 .bind(task_id)
                 .bind(column_id)
                 .bind(to)

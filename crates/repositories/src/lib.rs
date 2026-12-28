@@ -4,6 +4,7 @@ pub mod column_repository;
 pub mod label_repository;
 pub mod project_repository;
 pub mod refresh_token_repository;
+mod row_columns;
 pub mod saved_view_repository;
 pub mod task_history_repository;
 mod task_positions;
