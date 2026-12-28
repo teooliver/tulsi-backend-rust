@@ -6,10 +6,11 @@ status: accepted
 
 When a release goes wrong, we want to go back to the previous one within minutes. The code can go back, but the database can't: every migration that ran stays applied. We decided to have no "down" migrations. They lose data (undoing a new column throws away what Users wrote into it), and they would run for the first time in the middle of an incident.
 
-So a rollback means **older code on the newer schema**, and two things have to hold:
+So a rollback means **older code on the newer schema**, and three things have to hold:
 
 1. **The older server starts.** `api::run_migrations` ignores migrations in the database that it has no file for (`set_ignore_missing(true)`); sqlx refuses to start by default. A migration whose file was changed after it ran is still an error. `crates/api/tests/migrations_test.rs` checks both.
 2. **Every migration keeps the previous release working.** The old version also runs on the new schema for a moment in every deploy, between the migration and the switch.
+3. **Queries name their columns.** Never `SELECT *` or `RETURNING *`: Postgres refuses to run an already prepared one after a column is added ("cached plan must not change result type"), so a running server would answer `500`. The lists are in `crates/repositories/src/row_columns.rs`, where a test keeps `*` out; `migrations_test.rs` adds a column to every table under a running server.
 
 This covers going back **one release**. To go back further, check every migration in between.
 
@@ -42,4 +43,3 @@ If a change can't follow these rules, say so in the migration's comment and in t
 
 - Releases from before this change can't be rolled back to across a migration: they still refuse to start on a newer database.
 - Some changes take two releases instead of one.
-- **Known gap: a running server fails on a table whose columns change.** Many queries use `SELECT *`, and Postgres refuses to run an already prepared one after a column is added ("cached plan must not change result type"). Those requests answer `500` until the server's connections are replaced. A deploy replaces them within seconds, and a rolled-back server starts with new ones. But if the new version migrates and then fails its health check, the old one keeps serving with these errors: **restart it**. Seen in a test on 2026-12-26; TUL-056 is about fixing it.

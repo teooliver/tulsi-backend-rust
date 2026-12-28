@@ -4,6 +4,8 @@ use uuid::Uuid;
 
 use models::refresh_token::RefreshToken;
 
+use crate::row_columns::REFRESH_TOKEN_COLUMNS;
+
 /// What happened when a refresh token was presented to [`RefreshTokenRepository::rotate`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum RotateOutcome {
@@ -31,10 +33,10 @@ impl RefreshTokenRepository {
         token_hash: &str,
         expires_at: DateTime<Utc>,
     ) -> Result<RefreshToken, sqlx::Error> {
-        sqlx::query_as::<_, RefreshToken>(
+        sqlx::query_as::<_, RefreshToken>(&format!(
             "INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
-             VALUES ($1, $2, $3) RETURNING *",
-        )
+             VALUES ($1, $2, $3) RETURNING {REFRESH_TOKEN_COLUMNS}"
+        ))
         .bind(user_id)
         .bind(token_hash)
         .bind(expires_at)
@@ -46,10 +48,12 @@ impl RefreshTokenRepository {
         &self,
         token_hash: &str,
     ) -> Result<Option<RefreshToken>, sqlx::Error> {
-        sqlx::query_as::<_, RefreshToken>("SELECT * FROM refresh_tokens WHERE token_hash = $1")
-            .bind(token_hash)
-            .fetch_optional(&self.pool)
-            .await
+        sqlx::query_as::<_, RefreshToken>(&format!(
+            "SELECT {REFRESH_TOKEN_COLUMNS} FROM refresh_tokens WHERE token_hash = $1"
+        ))
+        .bind(token_hash)
+        .fetch_optional(&self.pool)
+        .await
     }
 
     /// Exchanges the token with hash `old_hash` for a new one with hash
@@ -63,9 +67,9 @@ impl RefreshTokenRepository {
     ) -> Result<RotateOutcome, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
-        let token = sqlx::query_as::<_, RefreshToken>(
-            "SELECT * FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE",
-        )
+        let token = sqlx::query_as::<_, RefreshToken>(&format!(
+            "SELECT {REFRESH_TOKEN_COLUMNS} FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE"
+        ))
         .bind(old_hash)
         .fetch_optional(&mut *tx)
         .await?;

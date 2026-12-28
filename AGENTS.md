@@ -143,7 +143,7 @@ When adding a new resource (e.g., `Tag`, `Comment`), follow this pattern:
 
 1. **Model** — Create `crates/models/src/<resource>.rs` with the domain struct and any Create/Update DTOs. Re-export from `crates/models/src/lib.rs`. Derive `ToSchema` if the type appears in handler signatures.
 2. **Migration** — Add a new SQL file in `migrations/` with the next sequence number (e.g., `011_create_<resource>.sql`). It is picked up automatically by `sqlx::migrate!` (in `crates/api/src/migrations.rs`) — no code change needed. Migrations are immutable once committed; create a new file to alter applied schema. Check it against the rules in `docs/adr/0008-rollbacks-run-older-code-on-the-newer-schema.md`: the previous release must keep working on the new schema.
-3. **Repository** — Create `crates/repositories/src/<resource>_repository.rs` implementing CRUD methods. Re-export from `crates/repositories/src/lib.rs`. Wire into `build_app()` in `crates/api/src/lib.rs`.
+3. **Repository** — Create `crates/repositories/src/<resource>_repository.rs` implementing CRUD methods, with its column list in `row_columns.rs`. Add the table and its endpoints to `a_running_server_keeps_working_when_columns_are_added` in `crates/api/tests/migrations_test.rs`. Re-export from `crates/repositories/src/lib.rs`. Wire into `build_app()` in `crates/api/src/lib.rs`.
 4. **Handlers** — Create `crates/api/src/handlers/<resource>_handler.rs` with Axum handler functions and `#[utoipa::path(...)]` annotations. Re-export from `crates/api/src/handlers/mod.rs`. Add each handler to the `paths(...)` list in `crates/api/src/lib.rs::ApiDoc`.
 5. **Routes** — Create `crates/api/src/routes/<resource>_routes.rs` returning a `Router`. Merge it into the appropriate (public vs protected) group in `build_app()`.
 
@@ -153,6 +153,7 @@ When adding a new resource (e.g., `Tag`, `Comment`), follow this pattern:
 - Route path parameters use `{param}` syntax (Axum 0.8).
 - Handlers return `Result<impl IntoResponse, StatusCode>`.
 - Use `sqlx::query_as` for typed queries — no compile-time checked macros (no `DATABASE_URL` at build time).
+- Queries name their columns, from the lists in `crates/repositories/src/row_columns.rs` — never `SELECT *` or `RETURNING *`, which fail on a running server once a migration adds a column (ADR 0008). A new field on a row type goes into its list too.
 - Update DTOs (`Update*`) tell "left out" (keep) from `null` with the helpers in `crates/models/src/update_field.rs` (TUL-030): a field that can be emptied (an Assignee, a Label's colour) is an `UpdateField<T>` (`Keep | Clear | Set`), and a field that can't be emptied is an `Option<T>` with `deserialize_with = "reject_null"`, so `null` gets `422` instead of being ignored. Never use a plain `Option<T>` in an update DTO. In SQL, bind `is_change()` and `new_value()` and write `CASE WHEN $n THEN $m ELSE col END`.
 - Migrations are applied at startup by `api::run_migrations(&pool)` (`crates/api/src/migrations.rs`, also used by the tests; it accepts a database with newer migrations, so a rollback can start; the path is relative to the crate, and the `migrations/` dir stays at the workspace root) and tracked in the `_sqlx_migrations` table.
 - Protected routes go under the `require_auth` middleware group in `build_app()`. Public routes (health, metrics, swagger, auth endpoints) go in the public group.

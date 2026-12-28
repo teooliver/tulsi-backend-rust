@@ -7,6 +7,7 @@ use models::saved_view::{CreateSavedView, SavedView, UpdateSavedView};
 use models::task::Task;
 
 use crate::cache_keys as keys;
+use crate::row_columns::{SAVED_VIEW_COLUMNS, TASK_COLUMNS};
 
 pub struct SavedViewRepository {
     pool: PgPool,
@@ -27,9 +28,11 @@ impl SavedViewRepository {
             return Ok(saved_views);
         }
 
-        let saved_views = sqlx::query_as::<_, SavedView>(
-            "SELECT * FROM saved_views WHERE owner_id = $1 ORDER BY created_at DESC",
-        )
+        let saved_views = sqlx::query_as::<_, SavedView>(&format!(
+            "SELECT {SAVED_VIEW_COLUMNS} FROM saved_views
+             WHERE owner_id = $1
+             ORDER BY created_at DESC"
+        ))
         .bind(owner_id)
         .fetch_all(&self.pool)
         .await?;
@@ -55,9 +58,9 @@ impl SavedViewRepository {
             return Ok(Some(saved_view));
         }
 
-        let saved_view = sqlx::query_as::<_, SavedView>(
-            "SELECT * FROM saved_views WHERE id = $1 AND owner_id = $2",
-        )
+        let saved_view = sqlx::query_as::<_, SavedView>(&format!(
+            "SELECT {SAVED_VIEW_COLUMNS} FROM saved_views WHERE id = $1 AND owner_id = $2"
+        ))
         .bind(id)
         .bind(owner_id)
         .fetch_optional(&self.pool)
@@ -75,11 +78,11 @@ impl SavedViewRepository {
         owner_id: Uuid,
         input: CreateSavedView,
     ) -> Result<SavedView, sqlx::Error> {
-        let saved_view = sqlx::query_as::<_, SavedView>(
+        let saved_view = sqlx::query_as::<_, SavedView>(&format!(
             "INSERT INTO saved_views (name, description, owner_id, filters)
              VALUES ($1, $2, $3, $4)
-             RETURNING *",
-        )
+             RETURNING {SAVED_VIEW_COLUMNS}"
+        ))
         .bind(&input.name)
         .bind(input.description.unwrap_or_default())
         .bind(owner_id)
@@ -100,15 +103,15 @@ impl SavedViewRepository {
         owner_id: Uuid,
         input: UpdateSavedView,
     ) -> Result<Option<SavedView>, sqlx::Error> {
-        let saved_view = sqlx::query_as::<_, SavedView>(
+        let saved_view = sqlx::query_as::<_, SavedView>(&format!(
             "UPDATE saved_views SET
                 name        = COALESCE($3, name),
                 description = COALESCE($4, description),
                 filters     = CASE WHEN $5 THEN $6 ELSE filters END,
                 updated_at  = NOW()
              WHERE id = $1 AND owner_id = $2
-             RETURNING *",
-        )
+             RETURNING {SAVED_VIEW_COLUMNS}"
+        ))
         .bind(id)
         .bind(owner_id)
         .bind(&input.name)
@@ -153,8 +156,9 @@ impl SavedViewRepository {
         };
 
         let filters = &saved_view.filters.0;
-        let mut qb: QueryBuilder<Postgres> =
-            QueryBuilder::new("SELECT * FROM tasks WHERE deleted_at IS NULL");
+        let mut qb: QueryBuilder<Postgres> = QueryBuilder::new(format!(
+            "SELECT {TASK_COLUMNS} FROM tasks WHERE deleted_at IS NULL"
+        ));
 
         if let Some(ids) = &filters.assigned_to
             && !ids.is_empty()

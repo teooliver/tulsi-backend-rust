@@ -204,8 +204,8 @@ which the server doesn't have yet.
    ```
 
    Then re-run the latest `deploy-staging` workflow in GitHub, which runs them.
-2. Tag the commit on `main` and push the tag. Tags are dates; add `.2` for a
-   second release on the same day.
+2. Tag the commit on `main` and push the tag, or create a GitHub Release with a
+   new tag. Tags are dates; add `.2` for a second release on the same day.
 
    ```sh
    git switch main && git pull
@@ -251,8 +251,6 @@ is safe as long as every migration follows
   them against the ADR.
 - Deployments from before ADR 0008 can't start on a database with newer
   migrations, so they are only safe if no migration ran since.
-- If a deploy fails its health check after its migrations ran, the old version
-  keeps serving but may answer `500`. Restart it in Railway.
 
 ### Health check
 

@@ -6,6 +6,7 @@ use models::task::Task;
 use models::user::{UpdateUser, User};
 
 use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::row_columns::{TASK_COLUMNS, USER_COLUMNS};
 
 pub struct UserRepository {
     pool: PgPool,
@@ -24,9 +25,11 @@ impl UserRepository {
             return Ok(users);
         }
 
-        let users = sqlx::query_as::<_, User>("SELECT * FROM users ORDER BY created_at DESC")
-            .fetch_all(&self.pool)
-            .await?;
+        let users = sqlx::query_as::<_, User>(&format!(
+            "SELECT {USER_COLUMNS} FROM users ORDER BY created_at DESC"
+        ))
+        .fetch_all(&self.pool)
+        .await?;
 
         if let Some(cache) = &self.cache {
             cache.set(keys::USERS_ALL, &users).await;
@@ -44,10 +47,11 @@ impl UserRepository {
             return Ok(Some(user));
         }
 
-        let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let user =
+            sqlx::query_as::<_, User>(&format!("SELECT {USER_COLUMNS} FROM users WHERE id = $1"))
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
 
         if let (Some(cache), Some(user)) = (&self.cache, &user) {
             cache.set(&key, user).await;
@@ -57,10 +61,12 @@ impl UserRepository {
     }
 
     pub async fn find_by_email(&self, email: &str) -> Result<Option<User>, sqlx::Error> {
-        sqlx::query_as::<_, User>("SELECT * FROM users WHERE email = $1")
-            .bind(email)
-            .fetch_optional(&self.pool)
-            .await
+        sqlx::query_as::<_, User>(&format!(
+            "SELECT {USER_COLUMNS} FROM users WHERE email = $1"
+        ))
+        .bind(email)
+        .fetch_optional(&self.pool)
+        .await
     }
 
     pub async fn create(
@@ -69,9 +75,11 @@ impl UserRepository {
         email: &str,
         password_hash: &str,
     ) -> Result<User, sqlx::Error> {
-        let user = sqlx::query_as::<_, User>(
-            "INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING *",
-        )
+        let user = sqlx::query_as::<_, User>(&format!(
+            "INSERT INTO users (name, email, password_hash)
+             VALUES ($1, $2, $3)
+             RETURNING {USER_COLUMNS}"
+        ))
         .bind(name)
         .bind(email)
         .bind(password_hash)
@@ -86,14 +94,14 @@ impl UserRepository {
     }
 
     pub async fn update(&self, id: Uuid, input: UpdateUser) -> Result<Option<User>, sqlx::Error> {
-        let user = sqlx::query_as::<_, User>(
+        let user = sqlx::query_as::<_, User>(&format!(
             "UPDATE users SET
                 name = COALESCE($2, name),
                 email = COALESCE($3, email),
                 updated_at = NOW()
             WHERE id = $1
-            RETURNING *",
-        )
+            RETURNING {USER_COLUMNS}"
+        ))
         .bind(id)
         .bind(&input.name)
         .bind(&input.email)
@@ -166,9 +174,11 @@ impl UserRepository {
             return Ok(tasks);
         }
 
-        let tasks = sqlx::query_as::<_, Task>(
-            "SELECT * FROM tasks WHERE assigned_to = $1 AND deleted_at IS NULL ORDER BY created_at DESC",
-        )
+        let tasks = sqlx::query_as::<_, Task>(&format!(
+            "SELECT {TASK_COLUMNS} FROM tasks
+             WHERE assigned_to = $1 AND deleted_at IS NULL
+             ORDER BY created_at DESC"
+        ))
         .bind(user_id)
         .fetch_all(&self.pool)
         .await?;

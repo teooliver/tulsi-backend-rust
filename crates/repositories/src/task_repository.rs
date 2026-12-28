@@ -5,6 +5,7 @@ use cache::RedisCache;
 use models::task::{CreateTask, Task, UpdateTask};
 
 use crate::cache_keys::{self as keys, TaskPlacement, task_keys};
+use crate::row_columns::{TASK_COLUMNS, qualified};
 use crate::task_positions as positions;
 
 pub struct TaskRepository {
@@ -24,9 +25,9 @@ impl TaskRepository {
             return Ok(tasks);
         }
 
-        let tasks = sqlx::query_as::<_, Task>(
-            "SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY created_at DESC",
-        )
+        let tasks = sqlx::query_as::<_, Task>(&format!(
+            "SELECT {TASK_COLUMNS} FROM tasks WHERE deleted_at IS NULL ORDER BY created_at DESC"
+        ))
         .fetch_all(&self.pool)
         .await?;
 
@@ -46,11 +47,12 @@ impl TaskRepository {
             return Ok(Some(task));
         }
 
-        let task =
-            sqlx::query_as::<_, Task>("SELECT * FROM tasks WHERE id = $1 AND deleted_at IS NULL")
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await?;
+        let task = sqlx::query_as::<_, Task>(&format!(
+            "SELECT {TASK_COLUMNS} FROM tasks WHERE id = $1 AND deleted_at IS NULL"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
 
         if let (Some(cache), Some(task)) = (&self.cache, &task) {
             cache.set(&key, task).await;
@@ -62,10 +64,12 @@ impl TaskRepository {
     /// Looks a Task up by its Task Reference (`WEB-42`). Not cached: the
     /// result would be one more copy of the Task to invalidate on every write.
     pub async fn find_by_reference(&self, reference: &str) -> Result<Option<Task>, sqlx::Error> {
-        sqlx::query_as::<_, Task>("SELECT * FROM tasks WHERE reference = $1 AND deleted_at IS NULL")
-            .bind(reference)
-            .fetch_optional(&self.pool)
-            .await
+        sqlx::query_as::<_, Task>(&format!(
+            "SELECT {TASK_COLUMNS} FROM tasks WHERE reference = $1 AND deleted_at IS NULL"
+        ))
+        .bind(reference)
+        .fetch_optional(&self.pool)
+        .await
     }
 
     /// Creates a Task with the next Task Reference of its Project's prefix.
@@ -91,7 +95,7 @@ impl TaskRepository {
             None => None,
         };
 
-        let task = sqlx::query_as::<_, Task>(
+        let task = sqlx::query_as::<_, Task>(&format!(
             "WITH project AS (
                 SELECT prefix FROM projects WHERE id = $3 FOR KEY SHARE
             ), counter AS (
@@ -104,8 +108,8 @@ impl TaskRepository {
             INSERT INTO tasks (title, description, project_id, author, assigned_to, column_id,
                                position, estimate, reference_prefix, reference_number)
             SELECT $1, $2, $3, $4, $5, $6, $7, $8, counter.prefix, counter.last_number FROM counter
-            RETURNING *",
-        )
+            RETURNING {TASK_COLUMNS}"
+        ))
         .bind(&input.title)
         .bind(input.description.unwrap_or_default())
         .bind(input.project_id)
@@ -147,7 +151,7 @@ impl TaskRepository {
 
         // `old` locks the row and captures its placement before the update, so
         // the cache keys of both the old and the new placement can be deleted.
-        let row = sqlx::query(
+        let row = sqlx::query(&format!(
             "WITH old AS (
                 SELECT id, column_id, assigned_to FROM tasks
                 WHERE id = $1 AND deleted_at IS NULL
@@ -164,10 +168,11 @@ impl TaskRepository {
                 updated_at = NOW()
             FROM old
             WHERE t.id = old.id AND t.deleted_at IS NULL
-            RETURNING t.*,
+            RETURNING {},
                 old.column_id AS old_column_id,
                 old.assigned_to AS old_assigned_to",
-        )
+            qualified("t", TASK_COLUMNS)
+        ))
         .bind(id)
         .bind(&input.title)
         .bind(&input.description)
@@ -220,11 +225,11 @@ impl TaskRepository {
             positions::close_gap(&mut tx, column_id, position).await?;
         }
 
-        let task = sqlx::query_as::<_, Task>(
+        let task = sqlx::query_as::<_, Task>(&format!(
             "UPDATE tasks SET deleted_at = NOW(), updated_at = NOW(), position = NULL
              WHERE id = $1
-             RETURNING *",
-        )
+             RETURNING {TASK_COLUMNS}"
+        ))
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;

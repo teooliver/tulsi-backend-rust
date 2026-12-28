@@ -6,6 +6,7 @@ use models::project::{CreateProject, Project, UpdateProject};
 use models::task::{ProjectTask, ProjectTaskMatch, ProjectTaskPage};
 
 use crate::cache_keys as keys;
+use crate::row_columns::{PROJECT_COLUMNS, TASK_COLUMNS, qualified};
 
 /// The outcome of [`ProjectRepository::update`].
 #[derive(Debug)]
@@ -53,10 +54,11 @@ impl ProjectRepository {
             return Ok(projects);
         }
 
-        let projects =
-            sqlx::query_as::<_, Project>("SELECT * FROM projects ORDER BY created_at DESC")
-                .fetch_all(&self.pool)
-                .await?;
+        let projects = sqlx::query_as::<_, Project>(&format!(
+            "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY created_at DESC"
+        ))
+        .fetch_all(&self.pool)
+        .await?;
 
         if let Some(cache) = &self.cache {
             cache.set(keys::PROJECTS_ALL, &projects).await;
@@ -74,10 +76,12 @@ impl ProjectRepository {
             return Ok(Some(project));
         }
 
-        let project = sqlx::query_as::<_, Project>("SELECT * FROM projects WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let project = sqlx::query_as::<_, Project>(&format!(
+            "SELECT {PROJECT_COLUMNS} FROM projects WHERE id = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
 
         if let (Some(cache), Some(project)) = (&self.cache, &project) {
             cache.set(&key, project).await;
@@ -87,9 +91,11 @@ impl ProjectRepository {
     }
 
     pub async fn create(&self, input: CreateProject) -> Result<Project, sqlx::Error> {
-        let project = sqlx::query_as::<_, Project>(
-            "INSERT INTO projects (name, prefix, description) VALUES ($1, $2, $3) RETURNING *",
-        )
+        let project = sqlx::query_as::<_, Project>(&format!(
+            "INSERT INTO projects (name, prefix, description)
+             VALUES ($1, $2, $3)
+             RETURNING {PROJECT_COLUMNS}"
+        ))
         .bind(&input.name)
         .bind(&input.prefix)
         .bind(input.description.unwrap_or_default())
@@ -139,15 +145,15 @@ impl ProjectRepository {
             }
         }
 
-        let project = sqlx::query_as::<_, Project>(
+        let project = sqlx::query_as::<_, Project>(&format!(
             "UPDATE projects SET
                 name = COALESCE($2, name),
                 description = COALESCE($3, description),
                 prefix = COALESCE($4, prefix),
                 updated_at = NOW()
             WHERE id = $1
-            RETURNING *",
-        )
+            RETURNING {PROJECT_COLUMNS}"
+        ))
         .bind(id)
         .bind(&input.name)
         .bind(&input.description)
@@ -241,8 +247,8 @@ impl ProjectRepository {
         .fetch_one(&self.pool)
         .await?;
 
-        let tasks = sqlx::query_as::<_, ProjectTask>(
-            "SELECT t.*, c.name AS column_name, b.id AS board_id, b.name AS board_name
+        let tasks = sqlx::query_as::<_, ProjectTask>(&format!(
+            "SELECT {}, c.name AS column_name, b.id AS board_id, b.name AS board_name
             FROM tasks t
             LEFT JOIN columns c ON c.id = t.column_id
             LEFT JOIN boards b ON b.id = c.board_id
@@ -252,7 +258,8 @@ impl ProjectRepository {
                 AND ($4::uuid IS NULL OR t.column_id = $4)
             ORDER BY t.created_at DESC, t.id DESC
             LIMIT $5 OFFSET $6",
-        )
+            qualified("t", TASK_COLUMNS)
+        ))
         .bind(project_id)
         .bind(&pattern)
         .bind(matching.board_id)

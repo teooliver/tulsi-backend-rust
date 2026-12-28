@@ -5,6 +5,7 @@ use cache::RedisCache;
 use models::label::{CreateLabel, Label, UpdateLabel};
 
 use crate::cache_keys as keys;
+use crate::row_columns::{LABEL_COLUMNS, qualified};
 
 pub struct LabelRepository {
     pool: PgPool,
@@ -25,9 +26,11 @@ impl LabelRepository {
             return Ok(labels);
         }
 
-        let labels = sqlx::query_as::<_, Label>("SELECT * FROM labels ORDER BY name ASC")
-            .fetch_all(&self.pool)
-            .await?;
+        let labels = sqlx::query_as::<_, Label>(&format!(
+            "SELECT {LABEL_COLUMNS} FROM labels ORDER BY name ASC"
+        ))
+        .fetch_all(&self.pool)
+        .await?;
 
         if let Some(cache) = &self.cache {
             cache.set(key, &labels).await;
@@ -45,10 +48,12 @@ impl LabelRepository {
             return Ok(Some(label));
         }
 
-        let label = sqlx::query_as::<_, Label>("SELECT * FROM labels WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let label = sqlx::query_as::<_, Label>(&format!(
+            "SELECT {LABEL_COLUMNS} FROM labels WHERE id = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
 
         if let (Some(cache), Some(label)) = (&self.cache, &label) {
             cache.set(&key, label).await;
@@ -58,9 +63,9 @@ impl LabelRepository {
     }
 
     pub async fn create(&self, input: CreateLabel) -> Result<Label, sqlx::Error> {
-        let label = sqlx::query_as::<_, Label>(
-            "INSERT INTO labels (name, color) VALUES ($1, $2) RETURNING *",
-        )
+        let label = sqlx::query_as::<_, Label>(&format!(
+            "INSERT INTO labels (name, color) VALUES ($1, $2) RETURNING {LABEL_COLUMNS}"
+        ))
         .bind(&input.name)
         .bind(&input.color)
         .fetch_one(&self.pool)
@@ -74,14 +79,14 @@ impl LabelRepository {
     }
 
     pub async fn update(&self, id: Uuid, input: UpdateLabel) -> Result<Option<Label>, sqlx::Error> {
-        let label = sqlx::query_as::<_, Label>(
+        let label = sqlx::query_as::<_, Label>(&format!(
             "UPDATE labels SET
                 name       = COALESCE($2, name),
                 color      = CASE WHEN $3 THEN $4 ELSE color END,
                 updated_at = NOW()
              WHERE id = $1
-             RETURNING *",
-        )
+             RETURNING {LABEL_COLUMNS}"
+        ))
         .bind(id)
         .bind(&input.name)
         .bind(input.color.is_change())
@@ -114,14 +119,15 @@ impl LabelRepository {
     }
 
     pub async fn find_labels_for_task(&self, task_id: Uuid) -> Result<Vec<Label>, sqlx::Error> {
-        sqlx::query_as::<_, Label>(
-            "SELECT l.*
+        sqlx::query_as::<_, Label>(&format!(
+            "SELECT {}
              FROM labels l
              JOIN task_labels tl ON tl.label_id = l.id
              JOIN tasks t ON t.id = tl.task_id AND t.deleted_at IS NULL
              WHERE tl.task_id = $1
              ORDER BY l.name ASC",
-        )
+            qualified("l", LABEL_COLUMNS)
+        ))
         .bind(task_id)
         .fetch_all(&self.pool)
         .await

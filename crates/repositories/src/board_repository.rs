@@ -5,6 +5,7 @@ use cache::RedisCache;
 use models::board::{Board, CreateBoard, UpdateBoard};
 
 use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::row_columns::BOARD_COLUMNS;
 
 pub struct BoardRepository {
     pool: PgPool,
@@ -23,9 +24,11 @@ impl BoardRepository {
             return Ok(boards);
         }
 
-        let boards = sqlx::query_as::<_, Board>("SELECT * FROM boards ORDER BY created_at DESC")
-            .fetch_all(&self.pool)
-            .await?;
+        let boards = sqlx::query_as::<_, Board>(&format!(
+            "SELECT {BOARD_COLUMNS} FROM boards ORDER BY created_at DESC"
+        ))
+        .fetch_all(&self.pool)
+        .await?;
 
         if let Some(cache) = &self.cache {
             cache.set(keys::BOARDS_ALL, &boards).await;
@@ -43,10 +46,12 @@ impl BoardRepository {
             return Ok(Some(board));
         }
 
-        let board = sqlx::query_as::<_, Board>("SELECT * FROM boards WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let board = sqlx::query_as::<_, Board>(&format!(
+            "SELECT {BOARD_COLUMNS} FROM boards WHERE id = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
 
         if let (Some(cache), Some(board)) = (&self.cache, &board) {
             cache.set(&key, board).await;
@@ -56,9 +61,9 @@ impl BoardRepository {
     }
 
     pub async fn create(&self, input: CreateBoard) -> Result<Board, sqlx::Error> {
-        let board = sqlx::query_as::<_, Board>(
-            "INSERT INTO boards (name, description) VALUES ($1, $2) RETURNING *",
-        )
+        let board = sqlx::query_as::<_, Board>(&format!(
+            "INSERT INTO boards (name, description) VALUES ($1, $2) RETURNING {BOARD_COLUMNS}"
+        ))
         .bind(&input.name)
         .bind(input.description.unwrap_or_default())
         .fetch_one(&self.pool)
@@ -72,14 +77,14 @@ impl BoardRepository {
     }
 
     pub async fn update(&self, id: Uuid, input: UpdateBoard) -> Result<Option<Board>, sqlx::Error> {
-        let board = sqlx::query_as::<_, Board>(
+        let board = sqlx::query_as::<_, Board>(&format!(
             "UPDATE boards SET
                 name = COALESCE($2, name),
                 description = COALESCE($3, description),
                 updated_at = NOW()
             WHERE id = $1
-            RETURNING *",
-        )
+            RETURNING {BOARD_COLUMNS}"
+        ))
         .bind(id)
         .bind(&input.name)
         .bind(&input.description)
