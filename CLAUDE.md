@@ -12,6 +12,7 @@ The canonical project conventions (architecture, entities, endpoints, layer rule
 docker compose up -d db db-test redis      # deps only (dev DB 5432, test DB 5433, Redis 6379)
 cargo run -p server                        # API on :8080, migrations run on startup
 PORT=9090 cargo run -p server              # alternate port
+make run-local                             # server against local docker Postgres, even if DATABASE_URL is set in the shell
 make run-neon                              # server against the Neon branch in .neon (needs `neon checkout dev` once); see docs/deployment.md
 make seed-neon                             # seed that Neon branch
 cargo run -p seed                          # populate dev DB with fake data; log in as seed@example.com / password123

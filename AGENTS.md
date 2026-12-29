@@ -48,7 +48,7 @@ crates/
 docker-compose.yml                   # Postgres (dev + test, TLS only), Redis, app, one-off `certs`
 dev/postgres/                        # make-certs.sh (local CA + server cert into .dev-certs/), pg_hba.conf
 dev/neon-database-url.sh             # Neon DATABASE_URL from .env.local (direct, verify-full)
-Makefile                             # dev shortcuts: hooks, up, run, seed-local, run-neon, seed-neon
+Makefile                             # dev shortcuts: hooks, up, run, run-local, seed-local, run-neon, seed-neon
 .githooks/pre-commit                 # rejects unformatted code; enable with `make hooks`
 .github/workflows/ci.yml             # Formatting, clippy (warnings fail) and all tests; on PRs and before every deploy
 .github/workflows/deploy-staging.yml # Pushes to main: ci.yml, then deploy to Railway staging

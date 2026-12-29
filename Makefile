@@ -1,12 +1,13 @@
 # Shortcuts for local development. Run `make` to list them.
 
-.PHONY: help hooks up run seed-local run-neon seed-neon
+.PHONY: help hooks up run run-local seed-local run-neon seed-neon
 
 help:
 	@echo "make hooks      enable the git hooks in .githooks (run once per clone)"
 	@echo "make up         start local Postgres (dev + test) and Redis in docker"
-	@echo "make run        run the server against local docker Postgres"
-	@echo "make seed-local add fake data to local docker Postgres (use with make run)"
+	@echo "make run        run the server against DATABASE_URL, or local docker Postgres if unset"
+	@echo "make run-local  run the server against local docker Postgres, ignoring DATABASE_URL"
+	@echo "make seed-local add fake data to local docker Postgres (use with make run-local)"
 	@echo "make run-neon   run the server against the Neon branch in .neon (dev)"
 	@echo "make seed-neon  add fake data to the Neon dev branch (use with make run-neon)"
 
@@ -26,9 +27,15 @@ LOCAL_ENDPOINTS = METRICS_ENABLED=true API_DOCS_ENABLED=true REGISTRATION_ENABLE
 run:
 	$(LOCAL_ENDPOINTS) cargo run -p server
 
+# Always the local database, even if DATABASE_URL is set in the shell, so it
+# can't connect to Neon by mistake. Needs `make up` first.
+run-local:
+	@echo "Running against local docker Postgres"
+	@env -u DATABASE_URL $(LOCAL_ENDPOINTS) cargo run -p server
+
 # Always the local database, even if DATABASE_URL is set in the shell. Each run
-# adds more data. Needs the tables, which the server creates: run `make run`
-# once first.
+# adds more data. Needs the tables, which the server creates: run
+# `make run-local` once first.
 seed-local:
 	@echo "Seeding local docker Postgres"
 	@env -u DATABASE_URL cargo run -p seed
