@@ -164,8 +164,11 @@ so the repo keeps no Railway config for now.
 
    ([deploying with the CLI](https://docs.railway.com/cli/deploying))
 3. **Variables** (service → Variables):
-   - `DATABASE_URL`: Neon direct URL with `?sslmode=verify-full`
-   - `JWT_SECRET`: without it the server falls back to the public dev secret
+   - `DATABASE_URL`: Neon direct URL with `?sslmode=verify-full`. Required:
+     the server refuses to start without it.
+   - `JWT_SECRET`: a private random value, different in each environment.
+     Required: the server refuses to start without it, or with the public dev
+     secret.
    - `CORS_ALLOWED_ORIGINS`: every address the web client is served from, see
      [Domains and cookies](#domains-and-cookies). Production is
      `https://app.tulsi.work,https://www.tulsi.work,http://localhost:5173`.

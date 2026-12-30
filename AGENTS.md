@@ -179,7 +179,8 @@ Defaults (overridable via env):
 - `TEST_DATABASE_URL` — defaults to `postgres://db_user_test:12345@localhost:5433/tulsi_test_db_test?sslmode=verify-full&sslrootcert=<repo>/.dev-certs/ca.crt` (`common::test_database_url()`)
 - `REDIS_URL` — optional; unset means run without cache
 - `TEST_REDIS_URL` — Redis for the cache tests; defaults to `redis://localhost:6379/15`
-- `JWT_SECRET` — read in `crates/server/src/main.rs`; when unset the server logs a warning and falls back to the public `api::DEV_JWT_SECRET` (`dev-secret-change-me`). Always set it in production.
+- `JWT_SECRET` — in a debug build, unset falls back to the public `api::DEV_JWT_SECRET` (`dev-secret-change-me`) with a warning
+- **Required in release builds:** `DATABASE_URL` and `JWT_SECRET`. A release build (the Docker image, so staging and production) refuses to start when either is unset, empty or the public default (`crates/server/src/required_setting.rs`, TUL-057). Add any new setting that's unsafe to forget there.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` — optional; unset disables OTLP export
 - `COOKIE_SECURE` — defaults to `true`; set `false` only for plain-http local clients that won't send `Secure` cookies to localhost
 - `METRICS_ENABLED` / `API_DOCS_ENABLED` — default `true` (unset logs a warning; `make run` sets both to `true`); `false` removes `/metrics` / the API docs (`/swagger-ui`, `/api-docs/openapi.json`) from the app (`api::ExposedEndpoints`). Production sets both to `false` (`docs/adr/0006-production-turns-off-metrics-and-api-docs.md`)

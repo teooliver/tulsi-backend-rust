@@ -160,8 +160,9 @@ impl utoipa::Modify for SecurityAddon {
 )]
 struct ApiDoc;
 
-/// Publicly known fallback JWT signing secret for local development and tests.
-/// Anyone can forge tokens with it, so production must set `JWT_SECRET`.
+/// Publicly known JWT signing secret for local development and tests. Anyone
+/// can forge tokens with it, so release builds of the server refuse it
+/// (`crates/server/src/required_setting.rs`).
 pub const DEV_JWT_SECRET: &str = "dev-secret-change-me";
 
 /// Auth settings the server binary reads from the environment.

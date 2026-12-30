@@ -44,11 +44,11 @@ Migrations run automatically on startup.
 cargo run -p server
 ```
 
-Default environment (overridable):
+Default environment (overridable). `DATABASE_URL` and `JWT_SECRET` have defaults only in debug builds (`cargo run`); a release build, such as the Docker image, refuses to start without them:
 
 - `DATABASE_URL` — `postgres://db_user_test:12345@localhost:5432/tulsi_test_db?sslmode=verify-full&sslrootcert=<repo>/.dev-certs/ca.crt`. Local Postgres requires TLS like production; `docker compose up` creates the certificates in `.dev-certs/`.
 - `REDIS_URL` — `redis://localhost:6379` (optional; app runs without it)
-- `JWT_SECRET` — `dev-secret-change-me`, with a startup warning (set this in production)
+- `JWT_SECRET` — `dev-secret-change-me`, with a startup warning
 - `COOKIE_SECURE` — `true` (the `refresh_token` cookie is `Secure`)
 - `METRICS_ENABLED` — `true` (`/metrics` is served; production sets `false`). Unset logs a warning; `make run` sets it
 - `API_DOCS_ENABLED` — `true` (`/swagger-ui` and `/api-docs/openapi.json` are served; production sets `false`). Unset logs a warning; `make run` sets it
