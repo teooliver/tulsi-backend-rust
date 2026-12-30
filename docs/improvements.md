@@ -2,16 +2,6 @@
 
 Known weaknesses we've chosen not to fix yet. Each entry says what's wrong, why it matters, and roughly what a fix looks like, so it can be picked up without re-investigating. Remove an entry once it's done.
 
-## Server starts without `JWT_SECRET`
-
-**Problem:** When `JWT_SECRET` is unset, `crates/server/src/main.rs` logs a warning and signs tokens with `api::DEV_JWT_SECRET`, which is public in this repo.
-
-**Why it matters:** A deployment that forgets the variable still runs, and anyone can forge a token for any User. The warning is easy to miss in production logs.
-
-**Fix:** Refuse to start in release builds (`#[cfg(not(debug_assertions))]`, or an explicit `APP_ENV=production`) when `JWT_SECRET` is missing, and keep the warning plus fallback for `cargo run`. It's also worth rejecting secrets that are too short.
-
-**Context:** For now we chose to warn only, so local setup stays unchanged.
-
 ## Refresh cookie relies on SameSite for CSRF protection
 
 **Problem:** `/auth/refresh` and `/auth/logout` are authenticated only by the `refresh_token` cookie. Cross-site request forgery is blocked solely by `SameSite=Strict`.

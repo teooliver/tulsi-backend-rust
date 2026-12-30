@@ -3,21 +3,25 @@ use cache::RedisCache;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tower_http::cors::{AllowHeaders, CorsLayer};
 
+mod required_setting;
+
 #[tokio::main]
 async fn main() {
     let observability = observability::init_observability();
 
-    // Local default: the docker compose Postgres over TLS, verified against the
-    // dev CA in .dev-certs/ (see docker-compose.yml), like Neon in production.
-    let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        concat!(
-            "postgres://db_user_test:12345@localhost:5432/tulsi_test_db",
-            "?sslmode=verify-full&sslrootcert=",
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../.dev-certs/ca.crt"
-        )
-        .to_string()
-    });
+    // Checked before anything else, so a deploy that forgets one stops here.
+    let database_url = required_setting::DATABASE_URL
+        .read()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let jwt_secret = required_setting::JWT_SECRET
+        .read()
+        .unwrap_or_else(|e| panic!("{e}"));
+    if jwt_secret == api::DEV_JWT_SECRET {
+        tracing::warn!(
+            "Signing tokens with the public development JWT_SECRET: anyone can forge login \
+             tokens for this server. Release builds refuse to start like this."
+        );
+    }
 
     let connect_options: PgConnectOptions = database_url
         .parse()
@@ -74,14 +78,6 @@ async fn main() {
             None
         }
     };
-
-    let jwt_secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| {
-        tracing::warn!(
-            "JWT_SECRET is not set: signing tokens with the public development secret. \
-             Anyone can forge login tokens for this server. Set JWT_SECRET in production."
-        );
-        api::DEV_JWT_SECRET.to_string()
-    });
 
     let secure_cookies = std::env::var("COOKIE_SECURE").map_or(true, |v| v != "false");
 
