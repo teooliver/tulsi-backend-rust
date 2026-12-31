@@ -9,7 +9,7 @@ use axum::{
 use uuid::Uuid;
 
 use models::board::{Board, CreateBoard, UpdateBoard};
-use repositories::board_repository::BoardRepository;
+use repositories::board_repository::{BoardRepository, UpdateBoardOutcome};
 
 #[utoipa::path(
     get,
@@ -79,7 +79,7 @@ pub async fn create_board(
     responses(
         (status = 200, description = "Board updated", body = Board),
         (status = 404, description = "Board not found"),
-        (status = 422, description = "`null` for a field that can't be empty"),
+        (status = 422, description = "`null` for a field that can't be empty, or `default_column_id` isn't one of this Board's Columns"),
         (status = 500, description = "Internal server error")
     ),
     tag = "Boards"
@@ -90,8 +90,9 @@ pub async fn update_board(
     Json(input): Json<UpdateBoard>,
 ) -> Result<impl IntoResponse, StatusCode> {
     match repo.update(id, input).await {
-        Ok(Some(board)) => Ok(Json(board)),
-        Ok(None) => Err(StatusCode::NOT_FOUND),
+        Ok(UpdateBoardOutcome::Updated(board)) => Ok(Json(board)),
+        Ok(UpdateBoardOutcome::BoardNotFound) => Err(StatusCode::NOT_FOUND),
+        Ok(UpdateBoardOutcome::ColumnNotOnBoard) => Err(StatusCode::UNPROCESSABLE_ENTITY),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }

@@ -6,6 +6,7 @@ use models::column::{Column, CreateColumn, UpdateColumn};
 use models::task::Task;
 
 use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::default_column;
 use crate::row_columns::{COLUMN_COLUMNS, TASK_COLUMNS};
 use crate::task_positions as positions;
 
@@ -29,7 +30,8 @@ impl ColumnRepository {
         }
 
         let columns = sqlx::query_as::<_, Column>(&format!(
-            "SELECT {COLUMN_COLUMNS} FROM columns WHERE board_id = $1 ORDER BY position ASC"
+            "SELECT {COLUMN_COLUMNS} FROM columns WHERE board_id = $1
+             ORDER BY position, created_at, id"
         ))
         .bind(board_id)
         .fetch_all(&self.pool)
@@ -66,6 +68,14 @@ impl ColumnRepository {
     }
 
     pub async fn create(&self, board_id: Uuid, input: CreateColumn) -> Result<Column, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+
+        // Before the insert, so that a new Column further left doesn't take
+        // over from an empty default. If the Board doesn't exist, the insert
+        // fails on its foreign key.
+        default_column::lock_board(&mut tx, board_id).await?;
+        default_column::store_if_empty(&mut tx, board_id).await?;
+
         let column = sqlx::query_as::<_, Column>(&format!(
             "INSERT INTO columns (name, position, board_id)
              VALUES ($1, COALESCE($2, 0), $3)
@@ -74,12 +84,22 @@ impl ColumnRepository {
         .bind(&input.name)
         .bind(input.position)
         .bind(board_id)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
 
+        // The Board's first Column becomes its default.
+        default_column::store_if_empty(&mut tx, board_id).await?;
+
+        tx.commit().await?;
+
         if let Some(cache) = &self.cache {
-            let board_key = keys::board_columns(board_id);
-            cache.delete(&[&board_key]).await;
+            cache
+                .delete(&[
+                    keys::board_columns(board_id),
+                    keys::board(board_id),
+                    keys::BOARDS_ALL.to_string(),
+                ])
+                .await;
         }
 
         Ok(column)
@@ -90,6 +110,16 @@ impl ColumnRepository {
         id: Uuid,
         input: UpdateColumn,
     ) -> Result<Option<Column>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+
+        // Before the update, so that a new Position doesn't move an empty
+        // default to another Column. The Board's default stays the same, so
+        // its cache keys can stay too.
+        let Some(board_id) = default_column::lock_board_of(&mut tx, id).await? else {
+            return Ok(None);
+        };
+        default_column::store_if_empty(&mut tx, board_id).await?;
+
         let column = sqlx::query_as::<_, Column>(&format!(
             "UPDATE columns SET
                 name = COALESCE($2, name),
@@ -101,8 +131,10 @@ impl ColumnRepository {
         .bind(id)
         .bind(&input.name)
         .bind(input.position)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         if let Some(cache) = &self.cache {
             let key = keys::column(id);
@@ -121,19 +153,19 @@ impl ColumnRepository {
     pub async fn delete(&self, id: Uuid) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
+        let Some(board_id) = default_column::lock_board_of(&mut tx, id).await? else {
+            return Ok(false);
+        };
+
         // Lock the column so no task moves into it before the delete; its
         // tasks get `column_id = NULL` (ON DELETE SET NULL), so their cache
         // keys must go too.
-        let column = sqlx::query_as::<_, Column>(&format!(
-            "SELECT {COLUMN_COLUMNS} FROM columns WHERE id = $1 FOR UPDATE"
-        ))
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        let Some(column) = column else {
+        if positions::lock_columns(&mut tx, &[Some(id)])
+            .await?
+            .is_empty()
+        {
             return Ok(false);
-        };
+        }
 
         let tasks = sqlx::query_as::<_, TaskPlacement>(&format!(
             "SELECT {TASK_PLACEMENT_COLUMNS} FROM tasks WHERE column_id = $1 AND deleted_at IS NULL"
@@ -149,10 +181,13 @@ impl ColumnRepository {
             .execute(&mut *tx)
             .await?;
 
+        // If it's the Default Column, the foreign key empties the default and
+        // the leftmost remaining Column takes over.
         sqlx::query("DELETE FROM columns WHERE id = $1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
+        default_column::store_if_empty(&mut tx, board_id).await?;
 
         tx.commit().await?;
 
@@ -160,7 +195,9 @@ impl ColumnRepository {
             let mut stale_keys = task_keys(&tasks);
             stale_keys.push(keys::column(id));
             stale_keys.push(keys::column_tasks(id));
-            stale_keys.push(keys::board_columns(column.board_id));
+            stale_keys.push(keys::board_columns(board_id));
+            stale_keys.push(keys::board(board_id));
+            stale_keys.push(keys::BOARDS_ALL.to_string());
             cache.delete(&stale_keys).await;
         }
 

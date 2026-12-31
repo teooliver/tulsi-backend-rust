@@ -5,6 +5,7 @@ use cache::RedisCache;
 use models::board::{Board, CreateBoard, UpdateBoard};
 
 use crate::cache_keys::{self as keys, TASK_PLACEMENT_COLUMNS, TaskPlacement, task_keys};
+use crate::default_column;
 use crate::row_columns::BOARD_COLUMNS;
 
 pub struct BoardRepository {
@@ -76,11 +77,34 @@ impl BoardRepository {
         Ok(board)
     }
 
-    pub async fn update(&self, id: Uuid, input: UpdateBoard) -> Result<Option<Board>, sqlx::Error> {
+    pub async fn update(
+        &self,
+        id: Uuid,
+        input: UpdateBoard,
+    ) -> Result<UpdateBoardOutcome, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+
+        if !default_column::lock_board(&mut tx, id).await? {
+            return Ok(UpdateBoardOutcome::BoardNotFound);
+        }
+        if let Some(column_id) = input.default_column_id {
+            let on_board: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM columns WHERE id = $1 AND board_id = $2)",
+            )
+            .bind(column_id)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !on_board {
+                return Ok(UpdateBoardOutcome::ColumnNotOnBoard);
+            }
+        }
+
         let board = sqlx::query_as::<_, Board>(&format!(
             "UPDATE boards SET
                 name = COALESCE($2, name),
                 description = COALESCE($3, description),
+                default_column_id = COALESCE($4, default_column_id),
                 updated_at = NOW()
             WHERE id = $1
             RETURNING {BOARD_COLUMNS}"
@@ -88,15 +112,18 @@ impl BoardRepository {
         .bind(id)
         .bind(&input.name)
         .bind(&input.description)
-        .fetch_optional(&self.pool)
+        .bind(input.default_column_id)
+        .fetch_one(&mut *tx)
         .await?;
+
+        tx.commit().await?;
 
         if let Some(cache) = &self.cache {
             let key = keys::board(id);
             cache.delete(&[key.as_str(), keys::BOARDS_ALL]).await;
         }
 
-        Ok(board)
+        Ok(UpdateBoardOutcome::Updated(board))
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<bool, sqlx::Error> {
@@ -105,12 +132,7 @@ impl BoardRepository {
         // Deleting a board cascades to its columns, which sets `column_id` to
         // NULL on their tasks. Lock the board and its columns so nothing is
         // added to them meanwhile, and collect what to evict from the cache.
-        let board_exists: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM boards WHERE id = $1 FOR UPDATE")
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await?;
-        if board_exists.is_none() {
+        if !default_column::lock_board(&mut tx, id).await? {
             return Ok(false);
         }
 
@@ -149,4 +171,14 @@ impl BoardRepository {
 
         Ok(true)
     }
+}
+
+/// The outcome of [`BoardRepository::update`].
+#[derive(Debug)]
+pub enum UpdateBoardOutcome {
+    Updated(Board),
+    BoardNotFound,
+    /// `default_column_id` doesn't exist or is on another Board. Nothing
+    /// changed.
+    ColumnNotOnBoard,
 }

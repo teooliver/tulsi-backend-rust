@@ -29,7 +29,7 @@ This project strictly follows the **Repository Pattern**, split across a Cargo
 
 ```
 Cargo.toml                           # Virtual workspace manifest + [workspace.dependencies]
-migrations/                          # Numbered SQL files (001_..021_); applied via sqlx::migrate!
+migrations/                          # Numbered SQL files (001_..022_); applied via sqlx::migrate!
 crates/
 ├── models/        src/lib.rs + *.rs # Domain types and DTOs (auth, user, project, board, column,
 │                                    # task, task_history, saved_view, label)
@@ -64,7 +64,7 @@ them; `server` is a thin binary over `api`.
 | Entity | Table | Key Fields |
 |--------|-------|------------|
 | **User** | `users` | `id` (UUID), `name`, `email` (UNIQUE), `password_hash`, `created_at`, `updated_at` |
-| **Board** | `boards` | `id` (UUID), `name`, `description`, `created_at`, `updated_at` |
+| **Board** | `boards` | `id` (UUID), `name`, `description`, `default_column_id` (nullable; its **Default Column**, FK with `id` → `columns (id, board_id)`, so never another Board's), `created_at`, `updated_at` |
 | **Project** | `projects` | `id` (UUID), `name`, `prefix` (2–5 uppercase letters/digits, UNIQUE; `TUL` reserved; can be changed only while the Project has no Tasks, Deleted ones included), `description`, `created_at`, `updated_at` |
 | **Column** | `columns` | `id` (UUID), `name`, `position`, `board_id` (FK → `boards`), `created_at`, `updated_at` |
 | **Task** | `tasks` | `id` (UUID), `title`, `description`, `reference_prefix` + `reference_number` (the **Task Reference**, e.g. `WEB-42`; set on create, never change), `reference` (generated `WEB-42`, UNIQUE), `project_id` (FK → `projects`; required, `NULL` only on a Deleted Task whose Project was deleted), `column_id` (nullable FK → `columns`), `position` (the Task's **Position** in its Column: 0, 1, 2… with no gaps; `NULL` outside a Column and on a Deleted Task; not in the Task JSON), `author` (nullable FK → `users`; set from the logged-in user on create, never changes), `assigned_to` (nullable FK → `users`), `estimate` (nullable `double precision`, story points: any number, 0 or more), `deleted_at` (nullable; set when the task is deleted), `created_at`, `updated_at` |
@@ -76,6 +76,7 @@ them; `server` is a thin binary over `api`.
 | **RefreshToken** | `refresh_tokens` | `id`, `user_id` (FK → `users`, cascade), `token_hash` (SHA-256, UNIQUE), `expires_at`, `used_at` (set when exchanged at `/auth/refresh`), `revoked_at` (logout / reuse), `created_at` |
 
 - A **Board** has many **Columns**. A **Task** is on a Board only through its Column; **Projects** are not linked to Boards.
+- A Board with Columns always has exactly one **Default Column**; without Columns it has none (TUL-048). The first Column becomes the default, and deleting the default passes it to the leftmost one left (lowest `position`, then `created_at`, then `id`). Reads take an empty `default_column_id` to mean the leftmost Column, because the previous release can leave it empty (ADR 0008). Every write that adds, changes or deletes a Column, or changes the default, locks the Board row first, through `crates/repositories/src/default_column.rs`.
 - A **Project** has many **Tasks**, and every Task has a Project (`POST /tasks` requires `project_id`). A Project that still has Tasks can't be deleted (`409`) and can't change its prefix (`409`); once it only has Deleted Tasks it can, and they keep their Task Reference with `project_id = NULL`.
 - A **Task Reference** (`WEB-42`) is the prefix of the Project the Task was created in plus the next number of that prefix's counter, assigned in the same statement as the insert so concurrent creates can't collide. It never changes (not on a change of Project or a Move) and is never reused (see `docs/adr/0004-task-references-use-the-project-prefix.md`).
 - A **Task** optionally lives in a **Column** (Kanban placement) has an optional **Author** and an optional **Assignee** (both **Users**).
@@ -111,7 +112,7 @@ Protected (require `Authorization: Bearer <jwt>`):
 | GET | `/users/{id}/tasks` | List tasks assigned to a user |
 | GET / POST / GET / PUT / DELETE | `/projects`, `/projects/{id}` | Project CRUD |
 | GET | `/projects/{id}/tasks` | One page of a project's tasks, newest first, as `{ tasks, total }` (`?limit=` default 20, capped at 100; `?offset=` default 0; `?q=` keeps only tasks whose title or Task Reference contains it, ignoring case; `?board_id=` keeps only tasks in a Column of that Board and `?column_id=` only those in that Column, and all given must match; `400` when negative, `limit=0` or an id isn't a UUID), each with `column_name`, `board_id` and `board_name` (`null` when in no Column); not cached |
-| GET / POST / GET / PUT / DELETE | `/boards`, `/boards/{id}` | Board CRUD |
+| GET / POST / GET / PUT / DELETE | `/boards`, `/boards/{id}` | Board CRUD; `PUT` can set `default_column_id` (`422` if it isn't one of the Board's Columns) |
 | GET / POST / GET / PUT / DELETE | `/tasks`, `/tasks/{id}` | Task CRUD |
 | GET | `/tasks/by-reference/{reference}` | Read a task by its Task Reference (`WEB-42`, case-insensitive; not cached) |
 | GET | `/tasks/{id}/history` | Task change history |
