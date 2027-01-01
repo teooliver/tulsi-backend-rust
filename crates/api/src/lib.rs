@@ -17,7 +17,9 @@ pub use migrations::run_migrations;
 
 use auth::{JwtSecret, require_auth};
 use cache::RedisCache;
-use observability::{health_handler, livez_handler, metrics_handler, track_http_metrics};
+use observability::{
+    health_handler, livez_handler, metrics_handler, track_http_metrics, version_handler,
+};
 use repositories::board_repository::BoardRepository;
 use repositories::column_repository::ColumnRepository;
 use repositories::label_repository::LabelRepository;
@@ -225,6 +227,7 @@ pub fn build_app(
 
     let mut public_routes = Router::new()
         .route("/livez", get(livez_handler))
+        .route("/version", get(version_handler))
         .route("/health", get(health_handler).with_state(pool))
         .merge(auth_routes(user_repo.clone()));
     if exposed.api_docs {

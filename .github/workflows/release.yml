@@ -52,6 +52,10 @@ jobs:
       - uses: actions/checkout@v7
       # Installed in its own step, so the install scripts never see the secrets.
       - run: npm install --global @railway/cli@5.91.2 neon@9.25.0
+      - name: Check that the Railway token is for production
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: .github/scripts/check-railway-token.sh production
       # A copy of the production data from just before the release. The time in
       # the name lets the same tag be released again. Without a compute it uses no
       # compute hours, and it deletes itself, since Neon Free allows 10 branches.
@@ -73,6 +77,10 @@ jobs:
       - name: Deploy to Railway
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-        run: railway up --ci --service tulsi-backend-rust --message "$GITHUB_REF_NAME ${GITHUB_SHA::7}"
-      - name: Check that the API answers
+        run: |
+          echo "$GITHUB_SHA" > BUILD_COMMIT
+          railway up --ci --service tulsi-backend-rust --message "$GITHUB_REF_NAME ${GITHUB_SHA::7}"
+      - name: Check that the API runs this commit
+        run: .github/scripts/check-deployed-version.sh https://api.tulsi.work "$GITHUB_SHA"
+      - name: Check that the API reaches its database
         run: curl --fail --silent --show-error --retry 5 --retry-all-errors https://api.tulsi.work/health

@@ -1,6 +1,7 @@
 //! `/livez` says the server process is up without touching the database, so
 //! uptime monitors can call it often without keeping Neon awake (TUL-005).
-//! `/health` also checks the database.
+//! `/health` also checks the database. `/version` names the commit the server
+//! was built from, which the deploy workflows check (TUL-058).
 
 mod common;
 
@@ -40,6 +41,18 @@ async fn livez_answers_without_the_database() {
 
     response.assert_status_ok();
     response.assert_text("ok");
+}
+
+/// No Session and no database. Test builds aren't told their commit; the
+/// Dockerfile passes it in for deploys.
+#[tokio::test]
+async fn version_answers_without_a_session_or_the_database() {
+    let server = app_without_database();
+
+    let response = server.get("/version").await;
+
+    response.assert_status_ok();
+    response.assert_text("unknown");
 }
 
 #[tokio::test]

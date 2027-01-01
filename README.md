@@ -79,6 +79,7 @@ http://localhost:8080/api-docs/openapi.json
 ```bash
 curl http://localhost:8080/health   # checks the database too
 curl http://localhost:8080/livez    # process only; for uptime monitors
+curl http://localhost:8080/version  # commit it was built from; "unknown" locally
 ```
 
 ### Register a user
@@ -151,7 +152,7 @@ clear:
 | `models` | Domain types & DTOs (serde / sqlx `FromRow` / utoipa `ToSchema`) |
 | `auth` | JWT creation, `require_auth` middleware, `AuthUser` extractor |
 | `cache` | `RedisCache` wrapper |
-| `observability` | tracing + OTLP init, `/health`, `/livez` and `/metrics` handlers |
+| `observability` | tracing + OTLP init, `/health`, `/livez`, `/version` and `/metrics` handlers |
 | `repositories` | All SQL; one `*_repository.rs` per resource (deps: `models`, `cache`) |
 | `api` | Axum handlers, routes, `build_app()`, OpenAPI doc; hosts integration tests |
 | `server` | Thin binary: config, migrations, Redis wiring, serves `api::build_app()` |
