@@ -35,11 +35,11 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: .github/scripts/check-railway-token.sh staging
-      # Uploads the code; Railway builds the Dockerfile. The command returns when
-      # the build is done, before the new version is live, so the next step waits
-      # for it. The token only works for the staging environment, which is what
-      # selects it. The service has to be named: without a terminal to ask in, the
-      # CLI never picks one by itself. BUILD_COMMIT ends up in GET /version.
+      # Uploads the code; Railway builds the Dockerfile. The command waits for the
+      # deployment ("Deploy complete"), although Railway's docs say it only waits
+      # for the build. The token only works for the staging environment, which is
+      # what selects it. The service has to be named: without a terminal to ask in,
+      # the CLI never picks one by itself. BUILD_COMMIT ends up in GET /version.
       - name: Deploy to Railway
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}

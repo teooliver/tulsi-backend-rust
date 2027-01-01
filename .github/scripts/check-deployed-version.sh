@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Waits until the API says it was built from the given commit, and fails if it
-# doesn't within the time limit. `railway up --ci` returns when the build is
-# done, so the old version still answers for a while.
+# doesn't within the time limit. `railway up --ci` can succeed without changing
+# this address, if its token is for another environment. It polls because the old
+# version may still answer for a moment after the deploy.
 #
 # Usage: check-deployed-version.sh <base URL> <commit> [seconds to wait]
 set -euo pipefail
