@@ -209,6 +209,14 @@ pub async fn livez_handler() -> impl IntoResponse {
     (StatusCode::OK, "ok")
 }
 
+/// Handler for GET /version — the Git commit this server was built from, or
+/// "unknown" for a build that wasn't told (any local one). The deploy workflows
+/// use it to check that the commit they deployed is the one answering.
+pub async fn version_handler() -> impl IntoResponse {
+    let commit = option_env!("BUILD_COMMIT").filter(|commit| !commit.is_empty());
+    (StatusCode::OK, commit.unwrap_or("unknown"))
+}
+
 /// Handler for GET /health — checks database connectivity.
 pub async fn health_handler(State(pool): State<PgPool>) -> impl IntoResponse {
     match sqlx::query_scalar::<_, i32>("SELECT 1")

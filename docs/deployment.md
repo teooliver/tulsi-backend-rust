@@ -160,7 +160,9 @@ so the repo keeps no Railway config for now.
      `RAILWAY_TOKEN` secret, a Railway project token (Project Settings →
      Tokens) that works for one Railway environment only. `production` also has
      `NEON_API_KEY`, and the variable `NEON_PROJECT_ID`. To replace a token,
-     create a new one, update the secret, then delete the old one.
+     create a new one, update the secret, then delete the old one. The token
+     alone decides where a deploy goes, so both workflows first ask Railway
+     which environment it is for, and stop if it is the wrong one.
 
    ([deploying with the CLI](https://docs.railway.com/cli/deploying))
 3. **Variables** (service → Variables):
@@ -198,15 +200,17 @@ which the server doesn't have yet.
 
 ### Releasing
 
-1. Try the change on staging. If the release has migrations, reset the
-   `staging` Neon branch first, so they run on current data. This deletes
-   everything on staging:
+1. Try the change on staging. If the release has a migration that changes,
+   deletes or restricts existing data, then also try it on current data: reset
+   the `staging` Neon branch, which deletes everything on staging. A migration
+   that only adds something doesn't need this.
 
    ```sh
    neon branches reset staging --parent
    ```
 
-   Then re-run the latest `deploy-staging` workflow in GitHub, which runs them.
+   Then re-run the latest `deploy-staging` workflow in GitHub, which runs the
+   migrations again, and check in Railway that the new deployment is active.
 2. Tag the commit on `main` and push the tag, or create a GitHub Release with a
    new tag. Tags are dates; add `.2` for a second release on the same day.
 
@@ -218,7 +222,8 @@ which the server doesn't have yet.
 3. The `release` workflow refuses a tag that isn't on `main`, runs every check,
    then waits. Approve it in GitHub under Actions.
 4. It creates a restore point, the Neon branch `pre-<tag>-<time>`, deploys the
-   commit to Railway, and checks `/health`.
+   commit to Railway, and waits until production runs it. See
+   [Which version is running](#which-version-is-running).
 
 Restore points delete themselves after 7 days, because Neon Free allows 10
 branches in all. If a release fails because there are too many, delete the
@@ -241,6 +246,7 @@ is safe as long as every migration follows
      is no build or test run to wait for. Railway only offers it while it still
      keeps the image.
      ([deployment actions](https://docs.railway.com/deployments/deployment-actions))
+     Check [which version is running](#which-version-is-running) afterwards.
    - **Otherwise:** in GitHub, Actions → `release` → Run workflow, and choose the
      older tag under "Use workflow from". It runs the checks, waits for
      approval and builds the code again.
@@ -254,6 +260,34 @@ is safe as long as every migration follows
   them against the ADR.
 - Deployments from before ADR 0008 can't start on a database with newer
   migrations, so they are only safe if no migration ran since.
+
+### Which version is running
+
+`GET /version` answers with the Git commit the server was built from. It needs
+no Session and doesn't touch the database:
+
+```sh
+curl https://api.tulsi.work/version
+```
+
+`/health` doesn't show this. If a deploy fails to start or goes to the wrong
+environment, the old version keeps running and answers `/health` with `200 ok`.
+That hid a wrong Railway token from 2026-12-26 to 2027-01-01 (TUL-058).
+
+After each deploy, both workflows ask `/version` for up to 7 minutes and fail
+unless it answers with the deployed commit. Then they check `/health`. So a
+green run means that this commit answers at that address and reaches its
+database, with two exceptions:
+
+- **Deploying the commit that is already running**, such as re-running
+  `deploy-staging` after a reset: the old deployment passes the check too. Look
+  in Railway for the new one.
+- **Releasing a tag from before this check**, to roll back: GitHub runs the
+  workflow as it was in that tag, so nothing checks the version, and the run
+  doesn't say so. That version has no `/version` and answers `401` there. Look in
+  Railway's `production` environment for the new deployment.
+
+`unknown` means the image wasn't built by these workflows.
 
 ### Health check
 

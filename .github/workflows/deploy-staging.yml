@@ -31,13 +31,22 @@ jobs:
       - uses: actions/checkout@v7
       # Installed in its own step, so the install scripts never see the token.
       - run: npm install --global @railway/cli@5.91.2
-      # Uploads the code; Railway builds the Dockerfile. The command waits for the
-      # deployment and fails if it doesn't become healthy. The token only works
-      # for the staging environment, which is what selects it. The service has to be
-      # named: without a terminal to ask in, the CLI never picks one by itself.
+      - name: Check that the Railway token is for staging
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: .github/scripts/check-railway-token.sh staging
+      # Uploads the code; Railway builds the Dockerfile. The command returns when
+      # the build is done, before the new version is live, so the next step waits
+      # for it. The token only works for the staging environment, which is what
+      # selects it. The service has to be named: without a terminal to ask in, the
+      # CLI never picks one by itself. BUILD_COMMIT ends up in GET /version.
       - name: Deploy to Railway
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-        run: railway up --ci --service tulsi-backend-rust --message "main ${GITHUB_SHA::7}"
-      - name: Check that the API answers
+        run: |
+          echo "$GITHUB_SHA" > BUILD_COMMIT
+          railway up --ci --service tulsi-backend-rust --message "main ${GITHUB_SHA::7}"
+      - name: Check that the API runs this commit
+        run: .github/scripts/check-deployed-version.sh https://api-staging.tulsi.work "$GITHUB_SHA"
+      - name: Check that the API reaches its database
         run: curl --fail --silent --show-error --retry 5 --retry-all-errors https://api-staging.tulsi.work/health
