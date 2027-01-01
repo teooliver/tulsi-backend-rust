@@ -1,7 +1,7 @@
 mod common;
 
 use models::board::{CreateBoard, UpdateBoard};
-use repositories::board_repository::BoardRepository;
+use repositories::board_repository::{BoardRepository, UpdateBoardOutcome};
 use uuid::Uuid;
 
 async fn setup() -> BoardRepository {
@@ -105,11 +105,14 @@ async fn test_update_board() {
             UpdateBoard {
                 name: Some("Updated".to_string()),
                 description: None,
+                default_column_id: None,
             },
         )
         .await
-        .unwrap()
         .unwrap();
+    let UpdateBoardOutcome::Updated(updated) = updated else {
+        panic!("expected an updated Board, got: {updated:?}");
+    };
 
     assert_eq!(updated.name, "Updated");
     assert_eq!(updated.description, "Original desc");
@@ -126,12 +129,13 @@ async fn test_update_board_not_found() {
             UpdateBoard {
                 name: Some("Nope".to_string()),
                 description: None,
+                default_column_id: None,
             },
         )
         .await
         .unwrap();
 
-    assert!(result.is_none());
+    assert!(matches!(result, UpdateBoardOutcome::BoardNotFound));
 }
 
 #[tokio::test]

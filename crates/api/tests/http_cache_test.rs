@@ -577,3 +577,74 @@ async fn changed_prefix_replaces_cached_project() {
         .unwrap();
     assert_eq!(b["prefix"], "PBB");
 }
+
+/// The default as `GET /boards/{id}` and `GET /boards` give it. Reading both
+/// also caches them for the next write to clear.
+async fn default_column(server: &TestServer, board: &str) -> Value {
+    let one = get(server, &format!("/boards/{board}")).await["default_column_id"].take();
+    let all = get(server, "/boards").await;
+    let listed = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == board)
+        .unwrap();
+    assert_eq!(listed["default_column_id"], one);
+    one
+}
+
+#[tokio::test]
+async fn a_changed_default_column_shows_in_cached_boards() {
+    let server = setup().await;
+    let board = create(&server, "/boards", json!({"name": "Board"})).await;
+    let board = board["id"].as_str().unwrap();
+    let columns = format!("/boards/{board}/columns");
+    assert_eq!(default_column(&server, board).await, Value::Null);
+
+    let a = create(&server, &columns, json!({"name": "A", "position": 0})).await;
+    assert_eq!(default_column(&server, board).await, a["id"]);
+
+    let b = create(&server, &columns, json!({"name": "B", "position": 1})).await;
+    server
+        .put(&format!("/boards/{board}"))
+        .json(&json!({"default_column_id": b["id"]}))
+        .await
+        .assert_status_ok();
+    assert_eq!(default_column(&server, board).await, b["id"]);
+
+    for (deleted, left) in [(&b, &a["id"]), (&a, &Value::Null)] {
+        let id = deleted["id"].as_str().unwrap();
+        server
+            .delete(&format!("{columns}/{id}"))
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        assert_eq!(&default_column(&server, board).await, left);
+    }
+}
+
+/// The previous release shares the cache during a deploy, and its Boards have
+/// no `default_column_id`. They must not read as "no Default Column".
+#[tokio::test]
+async fn a_board_cached_by_the_previous_release_is_read_again() {
+    let server = setup().await;
+    let f = fixture(&server).await;
+    let mut old = get(&server, &format!("/boards/{}", f.board)).await;
+    old.as_object_mut().unwrap().remove("default_column_id");
+
+    let mut redis = redis::Client::open(common::test_redis_url())
+        .unwrap()
+        .get_connection()
+        .unwrap();
+    for (key, value) in [
+        (format!("board:{}", f.board), old.clone()),
+        ("boards:all".to_string(), json!([old])),
+    ] {
+        redis::cmd("SET")
+            .arg(key)
+            .arg(value.to_string())
+            .query::<()>(&mut redis)
+            .unwrap();
+    }
+
+    assert_eq!(default_column(&server, &f.board).await, f.column_a);
+}

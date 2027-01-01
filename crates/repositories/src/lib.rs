@@ -1,6 +1,7 @@
 pub mod board_repository;
 mod cache_keys;
 pub mod column_repository;
+mod default_column;
 pub mod label_repository;
 pub mod project_repository;
 pub mod refresh_token_repository;

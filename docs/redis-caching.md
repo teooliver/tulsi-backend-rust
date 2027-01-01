@@ -93,8 +93,9 @@ column lists). `TaskPlacement::keys()` returns that set for one task, and
 | Task create | the new task's keys |
 | Task update, move | the keys of the task's old *and* new placement. The old placement comes from a `WITH old AS (… FOR UPDATE)` CTE in the same `UPDATE` statement, so it can't race with another write |
 | Task delete | the task's keys |
-| Column create / update | `board:{id}:columns` (+ `column:{id}` on update) |
-| Column delete | `column:{id}`, `column:{id}:tasks`, `board:{id}:columns`, and the keys of every task in it (their `column_id` becomes `NULL`) |
+| Column create | `board:{id}:columns`, and `board:{id}` and `boards:all` because the Board's Default Column may change |
+| Column update | `board:{id}:columns`, `column:{id}` |
+| Column delete | `column:{id}`, `column:{id}:tasks`, `board:{id}:columns`, `board:{id}` and `boards:all` (the Default Column may change), and the keys of every task in it (their `column_id` becomes `NULL`) |
 | Board update | `board:{id}`, `boards:all` |
 | Board delete | the board's keys, every one of its columns' keys, and the keys of every task in those columns (columns cascade, then tasks get `column_id = NULL`) |
 | Project update | `project:{id}`, `projects:all` |
@@ -119,6 +120,9 @@ and a task's labels aren't cached.
 - New cached list containing tasks: add its key to `TaskPlacement::keys()`, or
   every task write will leave it stale.
 - New write to `tasks`: delete `task_keys()` of the old and new placement.
+- New `Option` field on a cached type: add `#[serde(deserialize_with = "Option::deserialize")]`,
+  as on `Board::default_column_id`. The previous release caches rows without it
+  during a deploy; otherwise they would read as `null` instead of a miss.
 - New foreign key to a cached table with `ON DELETE SET NULL` / `CASCADE`: the
   parent's `delete` must collect and evict the children's keys.
 - Add a case to `crates/api/tests/http_cache_test.rs`.

@@ -6,7 +6,15 @@
 //!
 //! A field added to a row type has to be added here too, or reading it fails.
 
-pub(crate) const BOARD_COLUMNS: &str = "id, name, description, created_at, updated_at";
+/// An empty `default_column_id` on a Board with Columns means the leftmost one:
+/// the previous release can leave it that way (see `default_column.rs`). Only
+/// for queries where the table is called `boards`, without an alias.
+pub(crate) const BOARD_COLUMNS: &str = "id, name, description, \
+     COALESCE(default_column_id, (\
+         SELECT c.id FROM columns c WHERE c.board_id = boards.id \
+         ORDER BY c.position, c.created_at, c.id LIMIT 1\
+     )) AS default_column_id, \
+     created_at, updated_at";
 
 pub(crate) const COLUMN_COLUMNS: &str = "id, name, position, board_id, created_at, updated_at";
 

@@ -65,6 +65,16 @@ async fn create_column(pool: &sqlx::PgPool, board_id: Uuid, name: &str, position
     .await
     .expect("Failed to create column");
 
+    // The first Column of a Board is its Default Column, as in the API.
+    sqlx::query(
+        "UPDATE boards SET default_column_id = $1 WHERE id = $2 AND default_column_id IS NULL",
+    )
+    .bind(row.0)
+    .bind(board_id)
+    .execute(pool)
+    .await
+    .expect("Failed to set the Default Column");
+
     println!("  Created column: {} ({})", name, row.0);
     row.0
 }
