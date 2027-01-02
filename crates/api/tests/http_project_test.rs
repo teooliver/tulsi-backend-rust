@@ -757,6 +757,19 @@ async fn without_board_id_and_column_id_tasks_in_no_column_are_listed() {
 
 // ── Prefixes ─────────────────────────────────────────────────────────────────
 
+/// Random test prefixes used to clash now and then, which failed a release
+/// (TUL-060).
+#[test]
+fn unique_prefix_returns_valid_prefixes_without_repeats() {
+    let prefixes: Vec<String> = (0..1000).map(|_| common::unique_prefix()).collect();
+
+    for prefix in &prefixes {
+        assert!(models::project::is_valid_prefix(prefix), "{prefix}");
+    }
+    let distinct: std::collections::HashSet<&String> = prefixes.iter().collect();
+    assert_eq!(distinct.len(), prefixes.len());
+}
+
 #[tokio::test]
 async fn create_project_returns_prefix() {
     let server = setup().await;

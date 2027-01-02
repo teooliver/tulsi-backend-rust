@@ -5,6 +5,7 @@ use metrics_exporter_prometheus::PrometheusHandle;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -161,10 +162,19 @@ pub async fn make_user(pool: &PgPool) -> Uuid {
     row.0
 }
 
-/// A Project prefix that is unique within a test: `P` plus four hex digits.
+/// A Project prefix that no other call in this test binary returns: `P0000`,
+/// `P0001` and so on. Other binaries count from `P0000` too, which is fine: the
+/// database is emptied before each test and used by one test at a time. Don't
+/// write a prefix of this form in a test by hand.
 #[allow(dead_code)]
 pub fn unique_prefix() -> String {
-    format!("P{}", &Uuid::new_v4().simple().to_string()[..4]).to_ascii_uppercase()
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    assert!(
+        n <= 9999,
+        "unique_prefix() ran out of five-character prefixes"
+    );
+    format!("P{n:04}")
 }
 
 /// Inserts a Project directly and returns its id. Every Task needs a Project
