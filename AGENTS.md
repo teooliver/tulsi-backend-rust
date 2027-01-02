@@ -95,7 +95,7 @@ Public:
 |--------|------|-------------|
 | GET | `/health` | Health check that also pings the DB (`503` if unreachable) |
 | GET | `/livez` | Liveness check that never touches the DB; use it for uptime monitors so they don't keep Neon awake |
-| GET | `/version` | Git commit the server was built from (`unknown` locally); the deploy workflows check it |
+| GET | `/version` | Release (tag) and Git commit the server was built from (`null` locally); the deploy workflows check it |
 | GET | `/metrics` | Prometheus metrics (off when `METRICS_ENABLED=false`, as in production) |
 | GET | `/swagger-ui` | OpenAPI / Swagger UI (off when `API_DOCS_ENABLED=false`, as in production) |
 | POST | `/auth/register` | Register a new user (the only way to create one); returns an access JWT and sets the `refresh_token` cookie. 403 while registration is closed (`REGISTRATION_ENABLED`) |

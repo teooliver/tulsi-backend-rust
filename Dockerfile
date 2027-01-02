@@ -42,16 +42,19 @@ RUN cargo build --release && rm -rf crates/*/src
 # Copy real source code
 COPY crates crates
 COPY migrations migrations
-# The commit being deployed, for GET /version. The deploy workflows write this
-# file, because `railway up` uploads files without their Git history. The [T]
-# makes it optional: a pattern may match nothing, as in a local build.
-COPY Cargo.toml BUILD_COMMI[T] ./
+# The commit and release being deployed, for GET /version. The deploy workflows
+# write these files, because `railway up` uploads files without their Git
+# history. The [T] and [E] make them optional: a pattern may match nothing, as in
+# a local build, or on staging, which has no release.
+COPY Cargo.toml BUILD_COMMI[T] BUILD_RELEAS[E] ./
 
 # COPY keeps the files' original timestamps, which can be older than the dummy
 # build above; cargo would then reuse the dummy `fn main() {}` binary. Touch the
 # sources so every crate is rebuilt from the real code.
 RUN find crates -name '*.rs' -exec touch {} + \
-    && BUILD_COMMIT="$(cat BUILD_COMMIT 2>/dev/null || true)" cargo build --release --bin server
+    && BUILD_COMMIT="$(cat BUILD_COMMIT 2>/dev/null || true)" \
+       BUILD_RELEASE="$(cat BUILD_RELEASE 2>/dev/null || true)" \
+       cargo build --release --bin server
 
 # Stage 2: Runtime
 FROM debian:bookworm-slim
