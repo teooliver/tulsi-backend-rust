@@ -31,7 +31,7 @@ These metrics are exported **only through `/metrics`** (Prometheus pull). The OT
 - `GET /metrics`: Prometheus text format. Scrape this.
 - `GET /health`: runs `SELECT 1`. Returns `200 ok`, or `503` when the database is unreachable.
 - `GET /livez`: returns `200 ok` without touching the database.
-- `GET /version`: returns the Git commit the server was built from, or `unknown` for a local build. Doesn't touch the database. See [Which version is running](docs/deployment.md#which-version-is-running).
+- `GET /version`: returns the release (tag) and Git commit the server was built from, as JSON. Both are `null` in a local build. Doesn't touch the database. See [Which version is running](docs/deployment.md#which-version-is-running).
 
 All four are public (no JWT). `/metrics` can be turned off with `METRICS_ENABLED=false`, which production does: nothing scrapes it there yet. The local Prometheus (`observability/`) and the homelab one scrape servers that leave it on. When turned off, `/metrics` answers like any unknown path (401 without a token, 404 with one).
 

@@ -79,7 +79,7 @@ http://localhost:8080/api-docs/openapi.json
 ```bash
 curl http://localhost:8080/health   # checks the database too
 curl http://localhost:8080/livez    # process only; for uptime monitors
-curl http://localhost:8080/version  # commit it was built from; "unknown" locally
+curl http://localhost:8080/version  # release and commit it was built from; null locally
 ```
 
 ### Register a user

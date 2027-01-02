@@ -79,8 +79,9 @@ jobs:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: |
           echo "$GITHUB_SHA" > BUILD_COMMIT
+          echo "$GITHUB_REF_NAME" > BUILD_RELEASE
           railway up --ci --service tulsi-backend-rust --message "$GITHUB_REF_NAME ${GITHUB_SHA::7}"
-      - name: Check that the API runs this commit
-        run: .github/scripts/check-deployed-version.sh https://api.tulsi.work "$GITHUB_SHA"
+      - name: Check that the API runs this release
+        run: .github/scripts/check-deployed-version.sh https://api.tulsi.work "$GITHUB_SHA" "$GITHUB_REF_NAME"
       - name: Check that the API reaches its database
         run: curl --fail --silent --show-error --retry 5 --retry-all-errors https://api.tulsi.work/health

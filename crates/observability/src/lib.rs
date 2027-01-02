@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use axum::{
+    Json,
     extract::{MatchedPath, Request, State},
     http::StatusCode,
     middleware::Next,
@@ -209,12 +210,14 @@ pub async fn livez_handler() -> impl IntoResponse {
     (StatusCode::OK, "ok")
 }
 
-/// Handler for GET /version — the Git commit this server was built from, or
-/// "unknown" for a build that wasn't told (any local one). The deploy workflows
-/// use it to check that the commit they deployed is the one answering.
+/// Handler for GET /version — the release (tag) and Git commit this server was
+/// built from. Both are null in a local build, and the release is null on
+/// staging, which deploys commits that have no tag yet. The deploy workflows use
+/// it to check that what they deployed is what answers.
 pub async fn version_handler() -> impl IntoResponse {
+    let release = option_env!("BUILD_RELEASE").filter(|release| !release.is_empty());
     let commit = option_env!("BUILD_COMMIT").filter(|commit| !commit.is_empty());
-    (StatusCode::OK, commit.unwrap_or("unknown"))
+    Json(serde_json::json!({ "release": release, "commit": commit }))
 }
 
 /// Handler for GET /health — checks database connectivity.

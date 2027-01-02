@@ -263,31 +263,36 @@ is safe as long as every migration follows
 
 ### Which version is running
 
-`GET /version` answers with the Git commit the server was built from. It needs
-no Session and doesn't touch the database:
+`GET /version` answers with the release (the tag) and the Git commit the server
+was built from. It needs no Session and doesn't touch the database:
 
 ```sh
 curl https://api.tulsi.work/version
+# {"commit":"<the full commit hash>","release":"v2027.01.02"}
 ```
+
+`release` is `null` on staging, which deploys every merge to `main` before it has
+a tag.
 
 `/health` doesn't show this. If a deploy fails to start or goes to the wrong
 environment, the old version keeps running and answers `/health` with `200 ok`.
 That hid a wrong Railway token from 2026-12-26 to 2027-01-01 (TUL-058).
 
 After each deploy, both workflows ask `/version` for up to 7 minutes and fail
-unless it answers with the deployed commit. Then they check `/health`. So a
-green run means that this commit answers at that address and reaches its
-database, with two exceptions:
+unless it answers with the deployed commit, and in production also the release.
+Then they check `/health`. So a green run means that this version answers at that
+address and reaches its database, with two exceptions:
 
-- **Deploying the commit that is already running**, such as re-running
-  `deploy-staging` after a reset: the old deployment passes the check too. Look
-  in Railway for the new one.
+- **Deploying the version that is already running**, such as re-running
+  `deploy-staging` after a reset, or the same tag's release: the old deployment
+  passes the check too. Look in Railway for the new one.
 - **Releasing a tag from before this check**, to roll back: GitHub runs the
   workflow as it was in that tag, so nothing checks the version, and the run
-  doesn't say so. That version has no `/version` and answers `401` there. Look in
-  Railway's `production` environment for the new deployment.
+  doesn't say so. Versions before `v2027.01.01.2` have no `/version` and answer
+  `401` there. Look in Railway's `production` environment for the new deployment.
 
-`unknown` means the image wasn't built by these workflows.
+`v2027.01.01.2` itself answers with only the commit, as plain text. A `commit`
+of `null` means the image wasn't built by these workflows.
 
 ### Health check
 
